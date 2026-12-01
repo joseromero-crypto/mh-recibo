@@ -725,12 +725,18 @@ const HUBS = [
   { name:'MH Avícola',     slug:'mh-avicola' },
   { name:'MH Zapopan',     slug:'mh-zapopan' },
   { name:'MH Condesa',     slug:'mh-condesa' },
+  // CH Guadalupe receives supplier deliveries too (2026-12-01, Jose): Proveedor directo only, never a CH envío.
+  // Bridge hub code «Mty» in «Base datos Compras» (proveedor/apps-script.gs).
+  { name:'CH Guadalupe',   slug:'ch-guadalupe', soloPd:true },
 ];
 // Local runs write to production (CLAUDE.md). On localhost a 'test-hub' is offered so every test write is
 // isolated; it reads MH Contry's sorting so cards still show real basket letters.
 const IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 if (IS_LOCAL && !/[?&]demo=/.test(location.search)) HUBS.push({ name:'Test hub (local)', slug:'test-hub' }); // modo prueba writes nothing: no test-hub needed
 const SORTING_SLUG = { 'test-hub':'mh-contry' };
+// City lookup (Masterview hubCities): CH Guadalupe has no entry of its own and sells what Monterrey sells.
+const CITY_SLUG = { 'test-hub':'mh-contry', 'ch-guadalupe':'mh-guadalupe' };
+const hubsDe = origen => HUBS.filter(h=>origen==='pd' || !h.soloPd); // soloPd hubs show only under Proveedor directo
 // §6.2b "Empezar sin archivo" — built (Phase 2) but switched off: receptors would get used to scanning before
 // uploading and miss the real-time flags. Kept for emergencies / a future version.
 const SIN_ARCHIVO_ENABLED = false;
@@ -997,7 +1003,7 @@ function imgUrl(entry){ return typeof entry==='string' ? entry : (entry && entry
 function imgName(entry){ return typeof entry==='string' ? null : (entry && entry.name) || null; }
 // The hub's city comes from the published JSON only; undefined (old copy) skips all city logic.
 // INI.hub, not S.hub: Recepciones shows photos without opening Recibir. test-hub borrows MH Contry's city.
-function hubCity(){ return S.hubCities[SORTING_SLUG[INI.hub]||INI.hub]; }
+function hubCity(){ return S.hubCities[INI.hub] || S.hubCities[CITY_SLUG[INI.hub]]; }
 // A barcode repeated inside one city stays on its map entry, even if alt lists that city too.
 function pickEntry(key, city){
   const entry=S.imgDb[key];
@@ -1247,7 +1253,7 @@ function renderInicio(){
     +`<button class="choice big ${INI.origen==='ch'?'sel':''}" onclick="iniPick('origen','ch')">CH Guadalupe</button>`
     +`<button class="choice big ${INI.origen==='pd'?'sel':''}" onclick="iniPick('origen','pd')">Proveedor directo</button></div></div>`;
   if(INI.origen) h+=`<div class="step"><div class="step-title">2 · Hub</div><div class="choice-grid">`
-    +HUBS.map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="iniPick('hub','${x.slug}')">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
+    +hubsDe(INI.origen).map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="iniPick('hub','${x.slug}')">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
   if(INI.origen==='pd'){
     if(INI.hub) h+=receptorStepHtml(3);
     if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué proveedor llegó?</div>${pdStepHtml()}
@@ -5368,7 +5374,7 @@ async function admAlertCount(){
 }
 function hubSelectHtml(id, val, withAll){
   return `<select id="${id}" onchange="ADM.${id==='adm-hub'?'hub':'area'}=this.value;renderAdmin()">${withAll?'<option value="">Todos</option>':''}`
-    +(id==='adm-hub' ? ADM_HUBS().map(h=>`<option value="${h.slug}" ${val===h.slug?'selected':''}>${escapeHtml(h.name)}</option>`).join('')
+    +(id==='adm-hub' ? ADM_HUBS().filter(h=>!h.soloPd).map(h=>`<option value="${h.slug}" ${val===h.slug?'selected':''}>${escapeHtml(h.name)}</option>`).join('')
                      : AREAS.map(a=>`<option value="${a.id}" ${val===a.id?'selected':''}>${a.name}</option>`).join(''))+`</select>`;
 }
 
@@ -5629,7 +5635,8 @@ async function admCalendario(el, m='admin'){
   // Days of this month (up to today) with a reception of each área
   const cubre={}; GRUPOS.forEach(a=>cubre[a.id]=new Set());
   ses.forEach(r=>{ for(let d=r.desde; d<=r.hasta; d=ymdAdd(d,1)) if(d>=ini && d<=fin) cubre[grp(r)].add(d); });
-  const grupos=GRUPOS.filter(a=>a.id!=='pd' || ses.some(r=>grp(r)==='pd'));
+  const soloPd=(HUBS.find(h=>h.slug===st.hub)||{}).soloPd; // CH Guadalupe: suppliers only, no Abarrotes/Carnes rows
+  const grupos=GRUPOS.filter(a=>a.id==='pd' ? (soloPd || ses.some(r=>grp(r)==='pd')) : !soloPd);
   const diasMes=Math.max(0, daysBetween(ini, today<fin?today:fin)+1);
   let h=`<div class="hub-btns" role="group" aria-label="Hub">${ADM_HUBS().map(x=>`<button class="${st.hub===x.slug?'sel':''}" aria-pressed="${st.hub===x.slug}" onclick="VST('${m}').hub='${x.slug}';vRender('${m}')">${escapeHtml(x.name.replace(/^MH /,''))}</button>`).join('')}</div>
     <div class="cal-nav"><button onclick="admCalMes(-1,'${m}')" aria-label="Mes anterior">‹</button><b>${MESES[Number(st.calMes.slice(5))-1]} ${st.calMes.slice(0,4)}</b><button onclick="admCalMes(1,'${m}')" aria-label="Mes siguiente">›</button></div>
@@ -5735,7 +5742,7 @@ function skuPorNombre(producto){
   return (S.skuByName||{})[k] || _skuNom.m.get(k) || '';
 }
 function skuCalii(codigoSistema, producto, hub){
-  const city=(S.hubCities||{})[SORTING_SLUG[hub]||hub], k=codeKey(codigoSistema||''), e=k?pickEntry(k, city):null;
+  const city=(S.hubCities||{})[hub] || (S.hubCities||{})[CITY_SLUG[hub]], k=codeKey(codigoSistema||''), e=k?pickEntry(k, city):null;
   if(e && typeof e==='object' && e.sku && !nameClash(producto, e.name)) return e.sku;
   return skuPorNombre(producto);
 }
@@ -6243,6 +6250,7 @@ async function pvCsv(kind, provIdx, m='admin'){
 /* ── Respaldos: every uploaded envío file stays in storage; an old one can be made active again ── */
 let _admFiles=[];
 async function admRespaldos(){
+  if((HUBS.find(h=>h.slug===ADM.hub)||{}).soloPd) ADM.hub='mh-contry'; // envíos CH only
   const items=await sbList(`envios/${ADM.hub}/${ADM.area}/`);
   _admFiles=(items||[]).map(o=>o.name).filter(n=>/\.json$/.test(n)).sort().reverse();
   let h=`<div class="adm-field">${hubSelectHtml('adm-hub', ADM.hub)} ${hubSelectHtml('adm-area', ADM.area)}</div>
@@ -6328,7 +6336,7 @@ async function admAlertas(){
       <span class="tag ${a.tipo==='sin_recepcion'?'red':a.tipo==='sin_cerrar'?'orange':''}">${escapeHtml(a.tipo.replace('_',' '))}</span>${a.enviado_email?' · email':''}
       <div class="muted" style="font-size:12px;white-space:pre-line">${escapeHtml(String(a.mensaje||'').slice(0,400))}</div></div>`).join(''):'<div class="muted">Sin alertas en los últimos 30 días.</div>');
   h+=`<div class="section-title">Horario por hub y área</div>`;
-  for(const hb of ADM_HUBS()) for(const ar of AREAS){
+  for(const hb of ADM_HUBS().filter(h=>!h.soloPd)) for(const ar of AREAS){
     const k=hb.slug+'|'+ar.id, c=_admCfg.get(k)||{ activo:false, email:true, dias:[], hora_limite:null, pausado_hasta:null, modo:'diario', dias_gracia:3 };
     const id=(hb.slug+'-'+ar.id).replace(/[^a-z0-9-]/g,'');
     h+=`<div class="adm-row" id="cfg-${id}"><b>${escapeHtml(hb.name)} · ${ar.name}</b> ${c.activo?'<span class="tag green">activa</span>':'<span class="tag">apagada</span>'}${c.pausado_hasta && c.pausado_hasta>=todayStr()?` <span class="tag orange">hasta ${fechaLarga(c.pausado_hasta)}</span>`:''}

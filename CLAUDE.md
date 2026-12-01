@@ -391,6 +391,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 ## How the code is laid out (index.html)
 - Helpers copied from armado-CH sit at the top, each block labelled. Our additions: `codeKey` (cleanBC + strip
   inner spaces + bcKey — one export has `083078 003623`), `skuKeyOf`, `presentacion`/`nameHtml`, `familyKey` (§7.2).
+- **CH Guadalupe as a hub (2026-12-01, Jose)**: `{slug:'ch-guadalupe', soloPd:true}` in `HUBS`; Inicio lists it only under
+  Proveedor directo (`hubsDe(origen)`); Admin Respaldos and Alertas (CH envíos) skip it. Bridge hub code «Mty» in «Base datos
+  Compras». City via `CITY_SLUG` (→ mh-guadalupe). Sorting Hub file `ch-guadalupe` exists; Invoice Reader knows the hub.
 - `test-hub` appears **only on localhost**, borrows MH Contry's sorting and city (`SORTING_SLUG`) and Armado picks (`ARMADO_HUB`).
 - City: `hubCity()` reads `hubCities` from the JSON; without it, all city logic is skipped. A code Masterview knows never reaches
   "Código no reconocido" (`resolveCode` makes it a product), so "Este producto no se vende en {Ciudad}" (`noSeVendeEn`) lives in

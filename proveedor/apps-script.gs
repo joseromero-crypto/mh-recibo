@@ -69,6 +69,7 @@ const HUBS = {
   'mh-zapopan':     { hub: 'Zap', ciudad: 'Gdl' },
   'mh-condesa':     { hub: 'Csa', ciudad: 'CDMX' },
   'mh-avicola':     { hub: 'Sal', ciudad: 'Sal' },
+  'ch-guadalupe':   { hub: 'Mty', ciudad: 'Mty' },   // CH Guadalupe (2026-12-01): its own suppliers, Proveedor directo only
 };
 
 function doGet(e) {
