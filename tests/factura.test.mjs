@@ -247,17 +247,18 @@ test('unsure quantity (Avícola, Bachoco Huevo 2026-11-25): the OC settles it, e
   assert.deepEqual([r.lineas[0].revisar, r.dudas.length], ['kg', 0]);
 });
 
-test('columns disagree (GPE Arca 2026-11-30): «CAJAS c × n pz/caja = m, pero PIEZAS dice p»', () => {
+test('columns disagree (GPE Arca 2026-11-30): «CAJAS c × n pz/caja = m, pero PIEZAS dice p» always asks', () => {
   const L = (k, p, e) => ({ sku_key: k, barcode: k, producto: p, kgpz: 'Pz', esperado: e });
   const R = (sourceRow, k, piezas, note) => ({ sourceRow, matchKeys: [k], piezas, confident: true, quantityOk: false, productName: 'P', printedCodes: [{ value: 'c' + sourceRow }],
     candidates: [], packKind: null, retoolUnit: 'pieza', notes: note ? [note] : [] });
-  const lines = [L('7501055321681', 'Refresco Coca Cola Sin Azúcar 2.5L', 24), L('7501055310487', 'Agua natural Ciel 5L', 12), L('7501055349555', 'Refresco Coca Cola Zero 1.75L', 16)];
-  const rows = [R(4, '7501055321681', 3, 'CAJAS 1 × 8 pz/caja = 8, pero PIEZAS dice 3'), R(3, '7501055310487', 24, 'CAJAS 3 × 4 pz/caja = 12, pero PIEZAS dice 24'),
-    R(10, '7501055349555', 4, 'CAJAS 1 × 8 pz/caja = 8, pero PIEZAS dice 4')];
-  const r = facComparar({ lines, rows });
-  // 3 read as cajas of 8 = 24 = OC; the CAJAS column (3 × 4 = 12) = OC; neither reading of the Zero adds up → asked
-  assert.deepEqual(r.lineas.map(x => [x.sku_key, x.facturado, x.cantidad_oc]), [['7501055321681', 24, true], ['7501055310487', 12, true], ['7501055349555', null, undefined]]);
-  assert.deepEqual(r.dudas.map(d => [d.sourceRow, d.piezas, d.alt, d.caja, d.cajas]), [[10, 4, 32, 8, { n: 1, pz: 8 }]]);
+  const lines = [L('7501055321681', 'Refresco Coca Cola Sin Azúcar 2.5L', 24), L('7501055310487', 'Agua natural Ciel 5L', 12)];
+  const rows = [R(4, '7501055321681', 3, 'CAJAS 1 × 8 pz/caja = 8, pero PIEZAS dice 3'), R(3, '7501055310487', 24, 'CAJAS 3 × 4 pz/caja = 12, pero PIEZAS dice 24')];
+  let r = facComparar({ lines, rows });
+  // 3 × 8 = 24 = OC, but that 3 belonged to the next row: asked anyway, with «Son 3 cajas de 8 = 24 piezas» offered
+  assert.deepEqual(r.dudas.map(d => [d.sourceRow, d.piezas, d.alt, d.caja]), [[4, 3, 24, 8], [3, 24, 96, 4]]);
+  assert.deepEqual(r.lineas.map(x => [x.facturado, x.revisar]), [[null, 'cantidad'], [null, 'cantidad']]);
+  r = facComparar({ lines, rows, picks: { q4: 24, q3: 12 } });
+  assert.deepEqual(r.lineas.map(x => [x.facturado, x.de_mas]), [[24, 0], [12, 0]]);
 });
 
 console.log(`${n} tests passed`);
