@@ -4472,10 +4472,17 @@ function facLineKeys(l){
    false: its catalog buys by the case, so 40 piezas or 40 cajas (= 800). It can't see the OC; we can. On a Pz line that isn't
    an N-pack, the read number (or the case reading from its note) that makes the line add up to the OC settles it; anything
    else, or a number not read, is a duda: the auxiliar answers it from the invoice (piezas, cajas or typed), never skipped. */
+/* Two note shapes: «¿40 piezas o 40 cajas (= 800 pz)? … caja de 20» (Bachoco) and, since 2026-11-30 (GPE Arca: Coca-Cola
+   Zero 2.5L, invoice 3 cajas / 24 pz read as «CAJAS 1 × 8 pz/caja = 8, pero PIEZAS dice 3»), the columns disagreeing.
+   → alt = the read number as cajas (piezas × caja), cajas = { n, pz } = what the CAJAS column says, in piezas. */
 function facAltPz(r){
-  const t=(r.notes||[]).join(' '), m=t.match(/\(=\s*(\d[\d.,]*)\s*pz\)/i), c=t.match(/caja de (\d+)/i);
-  const alt=m?Number(m[1].replace(/,/g,'')):null;
-  return { alt:alt>0?alt:null, caja:c?Number(c[1]):null };
+  const t=(r.notes||[]).join(' '), num=v=>Number(String(v).replace(/,/g,''));
+  const m=t.match(/\(=\s*(\d[\d.,]*)\s*pz\)/i), c=t.match(/caja de (\d+)/i), k=t.match(/CAJAS\s+(\d[\d.,]*)\s*[×x]\s*(\d+)\s*pz\s*\/\s*caja\s*=\s*(\d[\d.,]*)/i);
+  const caja=c?Number(c[1]):k?Number(k[2]):null, p=r.piezas!=null?Number(r.piezas):null;
+  let alt=m?num(m[1]):null;
+  if(alt==null && k && p>0 && caja>1) alt=facR2(p*caja);
+  const cajas=k && num(k[3])>0 ? { n:num(k[1]), pz:num(k[3]) } : null;
+  return { alt:alt>0?alt:null, caja, cajas:cajas && cajas.pz!==p && cajas.pz!==alt ? cajas : null };
 }
 function facComparar({ lines=[], todas=[], rows=[], picks={} }){
   const oc=lines.map(l=>({ l, keys:facLineKeys(l) }));
@@ -4521,12 +4528,13 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
       const tot=a=>a.every(v=>v!=null)?facR2(a.reduce((s,v)=>s+Number(v),0)):null;
       if(duda.length && pedido>0){
         if(tot(qs)===pedido){ duda=[]; x.cantidad_oc=true; }
-        else if(duda.length===1){ const i=rs.indexOf(duda[0]), a=facAltPz(duda[0]).alt; const q2=qs.slice(); q2[i]=a;
-          if(a!=null && tot(q2)===pedido){ qs=q2; duda=[]; x.cantidad_oc=true; } }
+        else if(duda.length===1){ const i=rs.indexOf(duda[0]), A=facAltPz(duda[0]);
+          for(const a of [A.alt, A.cajas&&A.cajas.pz]){ if(a==null) continue; const q2=qs.slice(); q2[i]=a;
+            if(tot(q2)===pedido){ qs=q2; duda=[]; x.cantidad_oc=true; break; } } }
       }
       if(rs.some(r=>tq(r)!=null)) x.cantidad_mano=true;
       for(const r of duda){ const a=facAltPz(r);
-        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:r.piezas==null?null:facR2(r.piezas), alt:a.alt, caja:a.caja,
+        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:r.piezas==null?null:facR2(r.piezas), alt:a.alt, caja:a.caja, cajas:a.cajas,
           nota:(r.notes||[])[0]||null, descripcion:r.printedDescription||'', codigos:(r.printedCodes||[]).map(c=>c.value) }); }
     }
     rs.forEach((r,i)=>qRow.set(r.sourceRow, qs[i]));
@@ -4986,6 +4994,7 @@ function facDudaHtml(d){
   const opc=[], uno=d.piezas===1;
   if(d.piezas!=null) opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="facDudaQ(${J},${d.piezas})">${uno?'Es 1 pieza':`Son ${fmtQty(d.piezas,'Pz')} piezas`}</button>`);
   if(d.piezas!=null && d.alt!=null) opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="facDudaQ(${J},${d.alt})">${uno?'Es 1 caja':`Son ${fmtQty(d.piezas,'Pz')} cajas`}${d.caja?' de '+d.caja:''} = ${fmtQty(d.alt,'Pz')} piezas</button>`);
+  if(d.cajas) opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="facDudaQ(${J},${d.cajas.pz})">${d.cajas.n===1?'Es 1 caja':`Son ${fmtQty(d.cajas.n,'Pz')} cajas`}${d.caja?' de '+d.caja:''} = ${fmtQty(d.cajas.pz,'Pz')} piezas</button>`);
   return `<div class="fid-card">${fac}${facIdProd(l, `<div class="res-sub">${oc}</div>`)}
     <div class="fid-q">${d.piezas!=null?'¿Cuántas piezas cobra la factura?':'La cantidad no se leyó: escríbela como viene en la factura'}</div>
     ${d.nota?`<div class="muted" style="font-size:13px;margin:0 2px 6px">${escapeHtml(d.nota)}</div>`:''}${opc.join('')}
@@ -5266,8 +5275,9 @@ function facSub(x){ return `${x.invoice_date?'Factura del '+fechaLarga(x.invoice
 function facFotoLink(id){ return `<button class="link-btn fac-ver-foto" onclick="facVerFoto(${facJs(id)})">Ver foto cargada</button>`; }
 // «Ver foto cargada»: Invoice Reader hands 10-minute links, only for this reception's hub; asked again on every tap.
 async function facVerFoto(id){
-  if(!FACV || !FACV.info) return;
-  let p; try{ p=(await irPost({ action:'photos', sessionId:FACV.info.session_id, readId:id })).photos||[]; }
+  // Comercial's read-only box (facBoxSoloVer) never sets FACV: the session comes from the open reception then
+  const sid=(FACV && FACV.info && FACV.info.session_id) || (RV && RV.info && RV.info.session_id); if(!sid) return;
+  let p; try{ p=(await irPost({ action:'photos', sessionId:sid, readId:id })).photos||[]; }
   catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.message); return; }
   if(!p.length){ toast('Esta lectura no tiene fotos'); return; }
   await showModal({ title:p.length===1?'Foto de la factura':`Fotos de la factura · ${p.length}`,
