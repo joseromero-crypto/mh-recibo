@@ -74,6 +74,12 @@
   force = true
 
 [[redirects]]
+  from = "/acomodo-plan.md"
+  to = "/404"
+  status = 404
+  force = true
+
+[[redirects]]
   from = "/sql/*"
   to = "/404"
   status = 404
