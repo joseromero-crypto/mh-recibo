@@ -21,6 +21,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - It only **reads** Armado's `picks` table, `solcitudesarmado/reports/*` and the public `masterview` bucket.
   Never write, alter or delete anything outside `recibo` / `rec_*`.
 - Sorting positions: read-only from bucket `sorting-hub` in this same project (Sorting Hub migrated here 2026-10-29).
+  **One exception (Jose, 2026-12-01; `acomodo-plan.md` §2, not built yet):** the Acomodo step may insert rows into
+  `sh_eventos` (`origen:'recibo'`) and write new `sorting-hub/posiciones/*.json` files, so Sorting Hub's report picks
+  them up. Insert/new files only: never update or delete there, never touch `sorting/`, `flags/` or `posiciones-estado/`.
 - Product photos (Masterview): read-only from the public bucket `masterview` (`latest.json`, `version.txt`), uploaded only
   in Invoice Reader. `loadImageDB`: `masterview/`, then the last cached copy whatever its version, then the bundled
   `imagedb.json` (a full copy of `latest.json`). Cached in Cache Storage `calii-masterview`, not localStorage; `sw.js`
@@ -78,7 +81,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Each supplier is an internal área `pd-{provSlug}` (§6.0): same folders, sessions, closing, deleting. `areaName()`
   shows the supplier name (`PD_NAMES`); never show `pd-…` to a receptor.
 - Inicio: ¿De dónde viene? CH Guadalupe | Proveedor directo → Hub → ¿Quién recibe? → ¿Qué proveedor llegó?
-  (`pdStepHtml`). One query (`pdSesiones`) finds open pd receptions and which OCs a closed one covered
+  (`pdStepHtml`). With ≥ 5 suppliers the list is collapsed (2026-12-01): «Buscar proveedor u OC» (supplier name or Num Oc)
+  + «Ver OC programadas (n)» (n = pending OCs) / «Ocultar la lista»; open receptions stay visible. `pdFiltrar` hides buttons in place
+  after every render (`INI.pdQ`, `INI.pdTodos`, `data-fijo`); «Otro proveedor» results aren't filtered. One query (`pdSesiones`) finds open pd receptions and which OCs a closed one covered
   (`abrir`/`cerrar` `detalle.ocs` = pdKey list: num_oc, or `{provSlug}|{fecha}`). No order → no reception (§3.5).
 - Empezar recepción (`pdEmpezar`) re-reads the supplier with `&fresh=1`, sums the ticked OCs per sku_key and writes
   `envios/{slug}/pd-{prov}/{fecha}__{epochMs}.json` with `origen:'proveedor'`, `orden:{proveedor, ocs, num_oc,

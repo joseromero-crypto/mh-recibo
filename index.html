@@ -85,6 +85,7 @@ h2{font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:
 .choice.big{font-size:18px;text-align:center;padding:18px 12px}
 .pd-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
 .choice.pd-prov{display:flex;flex-direction:column;gap:2px;width:100%}
+.pd-prov.oculto,.pd-list.oculto{display:none}
 .pd-sub{font-size:13px;font-weight:500;color:var(--c-muted)}
 .choice.pd-done{opacity:.55}
 .pd-oc{display:flex;align-items:center;gap:12px;background:var(--c-surface);border-radius:18px;padding:12px 14px;font-size:15px;cursor:pointer;min-height:56px}
@@ -1205,7 +1206,7 @@ function modalOpen(){ return document.getElementById('modal-bg').classList.conta
 /* ════════════════════════════════════════════════════════════════════════════════════
    INICIO (§6.1) — hub → área → receptor, nothing pre-selected, nothing stored (rule 7).
    ════════════════════════════════════════════════════════════════════════════════════ */
-const INI={ origen:null, hub:null, area:null, receptor:null, active:undefined, prov:null, pd:undefined, ocSel:null, otro:null }; // memory only
+const INI={ origen:null, hub:null, area:null, receptor:null, active:undefined, prov:null, pd:undefined, ocSel:null, otro:null, pdQ:'', pdTodos:false }; // memory only
 let RECEPTORES; // undefined = loading · null = no config file yet · 'offline' · { slug: [names] }
 let _activeTok=0;
 async function loadReceptores(){
@@ -1217,7 +1218,7 @@ function receptoresDeHub(slug){ return (RECEPTORES && typeof RECEPTORES==='objec
 function iniPick(k, v){
   INI[k]=v;
   if(k==='origen'){ INI.hub=null; INI.area=null; INI.receptor=null; }
-  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; _pdTok++; }
+  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; _pdTok++; }
   if(k==='area'){ INI.receptor=null; }
   if(k==='receptor' && INI.origen==='pd'){ INI.prov=null; INI.area=null; INI.ocSel=null; INI.otro=null; }
   INI.active=undefined;
@@ -1259,7 +1260,7 @@ function renderInicio(){
     if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué proveedor llegó?</div>${pdStepHtml()}
       <button class="link-btn" onclick="openRecepciones(true)">Recepciones de proveedor cerradas (para registrar en el sistema)</button></div>`;
     h+=`<button class="link-btn" style="color:var(--gray-500);margin-top:28px" onclick="openAdmin()">Admin</button>`;
-    b.innerHTML=h; return;
+    b.innerHTML=h; if(!INI.prov) pdFiltrar(INI.pdQ); return;
   }
   if(INI.origen==='ch' && INI.hub){
     h+=`<div class="step"><div class="step-title">3 · Área</div><div class="choice-grid">`
@@ -1553,6 +1554,18 @@ function pdPickProv(name){
   setTimeout(()=>{ const el=document.getElementById('pd-panel'); if(el) el.scrollIntoView({behavior:'smooth', block:'start'}); },30);
 }
 function pdPickProvIdx(i){ pdPickProv(INI._provList[i]); }
+// Long lists (≥ 5 suppliers): search bar + «Ver todos los proveedores»; open receptions always stay visible.
+// Filters in place, no re-render: the input keeps focus and the keyboard stays up.
+function pdFiltrar(v){
+  INI.pdQ=v||''; const q=normName(INI.pdQ), corta=!document.getElementById('pd-buscar'); let n=0;
+  document.querySelectorAll('#inicio-body .pd-prov[data-q]').forEach(b=>{
+    const ok=corta || (q ? b.dataset.q.includes(q) : (INI.pdTodos || b.dataset.fijo==='1'));
+    b.classList.toggle('oculto', !ok); if(ok && q) n++; });
+  document.querySelectorAll('#inicio-body .pd-list').forEach(l=>l.classList.toggle('oculto', !!l.querySelector('.pd-prov[data-q]') && !l.querySelector('.pd-prov:not(.oculto)')));
+  const nada=document.getElementById('pd-buscar-nada'); if(nada) nada.style.display=q && !n?'':'none';
+  const t=document.getElementById('pd-todos'); if(t){ t.style.display=q?'none':''; t.textContent=INI.pdTodos?'Ocultar la lista':`Ver OC programadas (${t.dataset.n})`; }
+}
+function pdVerTodos(){ INI.pdTodos=!INI.pdTodos; pdFiltrar(INI.pdQ); }
 function pdCambiarProv(){ INI.prov=null; INI.area=null; INI.active=undefined; INI.ocSel=null; renderInicio(); }
 function pdToggleOc(k){ if(INI.ocSel.has(k)) INI.ocSel.delete(k); else INI.ocSel.add(k); renderInicio(); }
 function pdReleer(){ if(INI.prov) pdLoad({ prov:INI.prov, fresh:true, live:true }); else pdLoad({ fresh:true, live:true }); } // asked by the receptor: skip the saved copy
@@ -1605,9 +1618,17 @@ function pdStepHtml(){
   const pend=[...provs.values()].filter(p=>p.pend.length).sort((a,b)=>Math.min(...a.pend.map(near))-Math.min(...b.pend.map(near)) || a.name.localeCompare(b.name,'es'));
   const rec=[...provs.values()].filter(p=>!p.pend.length);
   INI._provList=[];
-  const btn=(name, sub, cls='')=>{ INI._provList.push(name); return `<button class="choice pd-prov ${cls}" onclick="pdPickProvIdx(${INI._provList.length-1})"><span>${escapeHtml(name)}</span><span class="pd-sub">${sub}</span></button>`; };
+  // Search (2026-12-01, CH Guadalupe has many open OCs): supplier name or Num Oc; filters the buttons in place (pdFiltrar)
+  const ocsDe=name=>{ const p=provs.get(normName(name)); return p?[...p.pend, ...p.rec].map(o=>o.num_oc||'').join(' '):''; };
+  const total=abiertas.length+provs.size;
+  // hidden by default when the search shows (pdFiltrar runs after every render and decides)
+  const btn=(name, sub, cls='', buscar=true, fijo=false)=>{ INI._provList.push(name);
+    const dq=buscar?normName(name+' '+ocsDe(name)):'';
+    return `<button class="choice pd-prov ${cls}${buscar && total>=5 && !fijo?' oculto':''}"${buscar?` data-q="${escapeHtml(dq)}"`:''}${fijo?' data-fijo="1"':''} onclick="pdPickProvIdx(${INI._provList.length-1})"><span>${escapeHtml(name)}</span><span class="pd-sub">${sub}</span></button>`; };
   let h='';
-  if(abiertas.length) h+=`<div class="pd-list">`+abiertas.map(a=>btn(a.name, `<span class="tag orange">recepción abierta</span> desde ${a.s.fecha===t?'hoy':fechaLarga(a.s.fecha)} ${localHM(new Date(a.s.abierta))}`)).join('')+`</div>`;
+  if(total>=5) h+=`<div style="margin-bottom:8px"><input id="pd-buscar" class="text-input" type="search" placeholder="Buscar proveedor u OC" autocomplete="off" value="${escapeHtml(INI.pdQ)}" oninput="pdFiltrar(this.value)"></div>
+    <div id="pd-buscar-nada" class="muted" style="margin-bottom:8px;display:none">Ningún proveedor u OC coincide.</div>`;
+  if(abiertas.length) h+=`<div class="pd-list">`+abiertas.map(a=>btn(a.name, `<span class="tag orange">recepción abierta</span> desde ${a.s.fecha===t?'hoy':fechaLarga(a.s.fecha)} ${localHM(new Date(a.s.abierta))}`, '', true, true)).join('')+`</div>`;
   if(pend.length) h+=`<div class="pd-list">`+pend.map(p=>{
       const best=p.pend.slice().sort((a,b)=>near(a)-near(b))[0], same=p.pend.filter(o=>o.fecha_entrega===best.fecha_entrega);
       const n=new Set(same.flatMap(o=>o.lineas.map(l=>l.codigo||l.producto))).size;
@@ -1616,12 +1637,14 @@ function pdStepHtml(){
     }).join('')+`</div>`;
   if(!abiertas.length && !pend.length) h+=`<div class="info-card">No hay órdenes de proveedor abiertas para este hub.</div>`;
   if(rec.length) h+=`<div class="pd-list">`+rec.map(p=>btn(p.name, `recibida ${fechaLarga(pdRecibida(p.rec[p.rec.length-1]))}`, 'pd-done')).join('')+`</div>`;
+  const nOc=pend.reduce((a,p)=>a+p.pend.length,0); // pending OCs (the list also shows suppliers already received)
+  if(total>=5 && provs.size) h+=`<button id="pd-todos" class="btn btn-secondary btn-block" style="margin-top:8px" data-n="${nOc}" onclick="pdVerTodos()">Ver OC programadas (${nOc})</button>`;
   // «Otro proveedor» (plan §6.1): any supplier from the sheet; no order → the §3.5 message
   if(INI.otro==null) h+=`<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="pdOtro('')">Otro proveedor</button>`;
   else {
     const q=normName(INI.otro), hits=q.length<2?[]:d.proveedores.filter(p=>normName(p).includes(q)).slice(0,8);
     h+=`<div style="margin-top:8px"><input id="pd-otro" class="text-input" placeholder="Busca el proveedor" autocomplete="off" value="${escapeHtml(INI.otro)}" oninput="pdOtro(this.value)"></div>`
-      +(hits.length?`<div class="pd-list" style="margin-top:6px">`+hits.map(p=>btn(p, pdOrdenesDe(p).length?'con orden':'sin orden cargada')).join('')+`</div>`
+      +(hits.length?`<div class="pd-list" style="margin-top:6px">`+hits.map(p=>btn(p, pdOrdenesDe(p).length?'con orden':'sin orden cargada', '', false)).join('')+`</div>`
         :q.length>=2?`<div class="muted" style="margin-top:6px">Ningún proveedor coincide.</div>`:'');
   }
   h+=`<button class="link-btn" onclick="pdReleer()">Volver a leer las órdenes</button>`;
