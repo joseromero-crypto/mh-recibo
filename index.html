@@ -5577,7 +5577,8 @@ async function entCopiar(i){
       const k=(d.codigo||'')+'|'+entNombre(d.producto); if(vistos.has(k)) return; vistos.add(k);
       const pos=so && so.bc.size ? positionOf(d.bc||d.codigo, d.producto, so) : null;
       out.push(`• ${d.producto}${d.bc||d.codigo?` (${d.bc||d.codigo})`:''} (${pos?pos.full.split(' · ')[0]:'sin posición'})`); // pasillo-estante-nivel only
-    })); }
+    }));
+    out.push('', 'Estos productos muestran una diferencia entre lo escaneado en la app vs el ingreso que se les dio en Registro de Recepción. Favor de notificar una vez hayan sido confirmados y si se generó algún delta.'); }
   const txt=out.join('\n');
   try{ await navigator.clipboard.writeText(txt); }
   catch(_){ const t=document.createElement('textarea'); t.value=txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
