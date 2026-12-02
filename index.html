@@ -3348,11 +3348,16 @@ function pdBLineHtml(r){
         <input id="pdb-n" class="text-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
         `;
     else if(f.kind==='faltante' && f.caja){
-      // «1 of 6» on a non-pack Pz line: a whole case counted as 1? (Guadalupe 2026-11-30/12-01, pdBGuardar)
-      const n=f.caja.n, c=f.caja.c;
-      h+=`<div class="pdb-packq" style="margin-top:10px"><div class="sep-q">Escribiste ${q(n)}. ¿${n===1?'Llegó 1 paquete':'Llegaron '+q(n)+' paquetes'} de ${q(c)} piezas, o ${n===1?'1 pieza':q(n)+' piezas'}?</div>
-        <div class="pdb-btns"><button class="btn btn-secondary btn-main" onclick="pdBCaja('${sk}',true)">${n===1?'1 paquete':q(n)+' paquetes'}<small>= ${q(P)} piezas · completo</small></button>
-        <button class="btn btn-secondary btn-main" onclick="pdBCaja('${sk}',false)">${n===1?'1 pieza':q(n)+' piezas'}<small>faltan ${q(P-n)}</small></button></div>
+      // Cases counted as pieces? (Guadalupe 2026-11-30/12-01, pdBGuardar). c = the guess (whole order in n paquetes) or null
+      const n=f.caja.n, c=f.caja.c, pq=n===1?'1 paquete':q(n)+' paquetes', pzs=n===1?'1 pieza':q(n)+' piezas';
+      h+=`<div class="pdb-packq" style="margin-top:10px"><div class="sep-q">Escribiste ${q(n)}. ¿${n===1?'Llegó 1 pieza suelta, o 1 paquete (caja)':`Llegaron ${pzs} sueltas, o ${pq} (cajas)`}?</div>`;
+      if(f.caja.otra) h+=`<div class="sep-q" style="margin-top:8px">¿Cuántas piezas trae cada paquete?</div>
+        <input id="pdb-cj" class="text-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0" onkeydown="if(event.key==='Enter')pdBCajaTam('${sk}')">
+        <div class="qty-err" id="pdb-err"></div>
+        <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:4px"><button class="btn btn-secondary" onclick="pdBCajaTamOff()">Atrás</button><button class="btn btn-primary" onclick="pdBCajaTam('${sk}')">Guardar</button></div></div>`;
+      else h+=`<div class="pdb-btns">${c?`<button class="btn btn-secondary btn-main" onclick="pdBCaja('${sk}',true)">${pq} de ${q(c)} piezas<small>= ${q(P)} piezas · completo</small></button>`:''}
+        <button class="btn btn-secondary btn-main" onclick="pdBCaja('${sk}',false)">${pzs}<small>faltan ${q(P-n)}</small></button></div>
+        <button class="btn btn-secondary btn-block" style="margin-top:6px;flex-direction:column" onclick="pdBCajaTamOn()">${c?`${pq} de otro tamaño`:pq}<small style="display:block;font-weight:500">te pregunto cuántas piezas trae cada uno</small></button>
         <button class="link-btn" style="margin-top:0" onclick="pdBCajaOtra()">Escribir otra cantidad</button></div>`;
       return h+'</div>';
     }
@@ -3443,10 +3448,12 @@ function pdBGuardar(sku){
     const x=leer(true), n=x.n;
     if(x.mal){ err.textContent=x.mal; i.focus(); return; }
     if(n==null || n>=P){ err.textContent = n!=null && n>=P ? `Llegó todo lo pedido: usa Completo${n>P?' o Excedente':''}.` : `Escribe cuánt${N&&!pz?'os':'as'} llegaron: ${l.kgpz==='Kg'?`menos de ${q(P)} kg`:`de 0 a ${T(P-1)}`}.`; i.focus(); return; }
-    // A whole case counted as 1 (Guadalupe: panela 6 → «1», Coca 2.5L 24 → «3»): when what arrived divides the order
-    // evenly, ask «¿n paquetes de c piezas, o n piezas?» before saving. Pz lines that aren't N-packs only.
-    if(!N && l.kgpz!=='Kg' && n>0 && Number.isInteger(n) && Number.isInteger(P) && P%n===0){
-      f.caja={ n, c:P/n }; pdBRerender(); return; }
+    // Cases counted as pieces (Guadalupe: panela 6 → «1», Coca 2.5L 24 → «3»): ask «¿n piezas o n paquetes?» before saving
+    // when the number divides the order (c = P/n is offered as the guess: the whole order in n cases) or is half of it or
+    // less (no guess). «Paquetes de otro tamaño» asks the piezas per paquete, so 4 cases of 12 on an OC of 60 is 48, not
+    // «4 de 15» (2026-12-02). Pz lines that aren't N-packs only. Past data: no short delivery under half that didn't divide.
+    if(!N && !f.caja && l.kgpz!=='Kg' && n>0 && Number.isInteger(n) && Number.isInteger(P) && (P%n===0 || n*2<=P)){
+      f.caja={ n, c:P%n===0?P/n:null, otra:false }; pdBRerender(); return; }
     pdMarcar(sku, 'faltante', Object.assign({ recibido:n, llegaron:n, faltan:round2(P-n) }, x.capturado_pz!=null?{ capturado_pz:x.capturado_pz }:{}));
     toast(`✓ ${l.producto}: ${n>0?`llegaron ${N?pkPlano(n,L):q(n)+' '+u}`:'no llegó'}`);
   } else {
@@ -3468,6 +3475,19 @@ function pdBCaja(sku, paquetes){
   else { pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n), caja_pregunta:cp }); toast(`✓ ${l.producto}: llegaron ${fmtQty(n,l.kgpz)} ${unitOf(l.kgpz)}`); }
 }
 function pdBCajaOtra(){ if(!S.pdForm) return; S.pdForm.caja=null; pdBRerender(); }
+function pdBCajaTamOn(){ const f=S.pdForm; if(!f || !f.caja) return; f.caja.otra=true; pdBRerender(); }
+function pdBCajaTamOff(){ const f=S.pdForm; if(!f || !f.caja) return; f.caja.otra=false; pdBRerender(); }
+// «n paquetes de otro tamaño»: piezas per paquete typed → n × k piezas, then Completo / Faltante / Excedente against the target
+function pdBCajaTam(sku){
+  const f=S.pdForm, l=S.lines.get(sku), i=document.getElementById('pdb-cj'), err=document.getElementById('pdb-err'); if(!f || !f.caja || !l || !i) return;
+  const k=parseQty(i.value, 'Pz');
+  if(k==null || k<2){ err.textContent='Escribe cuántas piezas trae cada paquete (2 o más).'; i.focus(); return; }
+  const P=pdObjDe(sku), n=f.caja.n, t=round2(n*k), cp={ tecleado:n, caja:k, respuesta:'paquetes', tamano:'escrito' };
+  if(t===P) pdMarcar(sku, 'completo', { recibido:P, caja_pregunta:cp });
+  else if(t<P) pdMarcar(sku, 'faltante', { recibido:t, llegaron:t, faltan:round2(P-t), caja_pregunta:cp });
+  else pdMarcar(sku, 'excedente', { recibido:P, llegaron:t, caja_pregunta:cp });
+  toast(`✓ ${l.producto}: llegaron ${fmtQty(t,'Pz')} piezas (${n===1?'1 paquete':fmtQty(n,'Pz')+' paquetes'} de ${fmtQty(k,'Pz')})${t>P?' · lo de más regrésalo al camión':t<P?` · faltan ${fmtQty(P-t,'Pz')}`:' · completo'}`, 4000);
+}
 function pdBMotivo(k){ if(!S.pdForm) return; S.pdForm.motivo=k; pdBKeepInput(pdBRerender); }
 function pdBCancel(){ S.pdForm=null; S.pdEdit=null; S.pdPackRech=null; pdBRerender(); }
 function pdBCambiar(sku){ S.pdEdit=sku; S.pdForm=null; S.pdPackRech=null; pdBRerender(); }

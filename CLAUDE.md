@@ -153,9 +153,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   cobradas que no llegaron / Reportar: más de lo pedido, then Revisar a mano; «Comparando…» loader ≥ `FAC_COMP_MS`.
 - **¿Paquete o pieza? (2026-12-01, Jose; Guadalupe: panela light OC 6 → «1», Retool 6; Arca 30 Nov Coca 2.5L 24 → «3»)** —
   modo botones Faltante (also «Llegaron menos» in the closing pop-up) on a Pz line that isn't an N-pack: when the typed
-  count n divides the target P evenly, `pdBGuardar` sets `S.pdForm.caja={n, c:P/n}` and the form asks «¿Llegó n paquete(s)
-  de c piezas, o n pieza(s)?» (`pdBCaja`): paquetes = Completo (recibido P), piezas = Faltante as typed; «Escribir otra
-  cantidad» (`pdBCajaOtra`) goes back. Both store `detalle.caja_pregunta {tecleado, caja, respuesta}`. On past data
+  count n divides the target P evenly **or is half of it or less** (2026-12-02), `pdBGuardar` sets `S.pdForm.caja={n, c, otra}`
+  and the form asks «¿Llegaron n piezas sueltas, o n paquetes (cajas)?»: «n paquetes de c piezas» (c = P/n, only when it
+  divides) = Completo; «n piezas» = Faltante as typed (`pdBCaja`); «n paquetes de otro tamaño» (or just «n paquetes» with no
+  guess; `pdBCajaTamOn`) asks «¿Cuántas piezas trae cada paquete?» → n × k vs P = Completo / Faltante / Excedente
+  (`pdBCajaTam`; Arca 4 cases of 12 on an OC of 60 = 48, not «4 de 15»); «Escribir otra cantidad» (`pdBCajaOtra`) goes back.
+  All store `detalle.caja_pregunta {tecleado, caja, respuesta}` (+ `tamano:'escrito'` for a typed size). On past data
   (1,839 lines) it would fire on 23, catching the 4 real mistakes (all Guadalupe).
 - **Supplier insights (2026-11-13)** — every pd `cerrar` stores `detalle.lineas_todas` (`pdLineasTodas`): one object per
   order line + no solicitados {sku_key, producto, kgpz, pedido, contado, recibido, excedente (pieces, or `true` in modo
