@@ -310,6 +310,15 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .badge-warn{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:var(--r-pill);background:var(--c-ink);color:var(--c-white);margin:2px 4px 2px 0}
 
 /* Admin */
+/* Acomodo (acomodo-plan.md) */
+.aco-row{display:flex;gap:10px;align-items:center;background:var(--c-surface);border-radius:18px;padding:8px 14px 8px 8px;margin-bottom:6px;min-height:58px}
+.aco-row.hecho{opacity:.6}
+.aco-pos{font-weight:800;font-variant-numeric:tabular-nums}
+.aco-form{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-top:8px}
+.aco-form label{font-size:12px;font-weight:700;color:var(--c-muted);display:flex;flex-direction:column;gap:4px}
+.aco-form .text-input{min-height:52px;padding:10px 12px;text-align:center;font-size:20px;font-weight:800}
+.aco-done{background:var(--c-white);border-radius:var(--r-md);padding:12px 14px;font-size:15px;line-height:1.4;margin-top:8px}
+.aco-q{font-size:15px;font-weight:700;margin:6px 0 2px}
 .tabs{display:inline-flex;max-width:100%;gap:4px;overflow-x:auto;margin:4px 0 14px;padding:4px;border-radius:var(--r-pill);background:var(--c-surface);scrollbar-width:none}
 .tabs .choice{flex-shrink:0;min-height:36px;padding:0 14px;font-size:13px;font-weight:600;border-radius:var(--r-pill);background:transparent;color:var(--c-muted)}
 .tabs .choice.sel{background:var(--c-white);color:var(--c-ink);box-shadow:0 1px 3px rgba(14,26,25,.12)}
@@ -532,6 +541,26 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
   <div class="wrap" id="recep-body"></div>
 </div>
 
+<!-- ═══════════ ACOMODO (acomodo-plan.md) — after a supplier reception: one piece of each product, confirm its place ═══════════ -->
+<div class="screen" id="screen-acomodo">
+  <div class="topbar"><button class="back" onclick="acoVolver()">← Recepción</button><div class="topbar-title" id="aco-title"></div></div>
+  <div class="wrap">
+    <div class="rec-sub" style="margin:0 0 6px"><span id="aco-progress"></span></div>
+    <div class="progress" style="margin-bottom:12px"><div id="aco-bar"></div></div>
+    <div id="aco-banner"></div>
+    <div class="scan-row" id="aco-scan-row">
+      <input type="text" id="aco-scan" class="scan-input" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Escanea una pieza…">
+      <button class="icon-btn" id="aco-kb" onclick="acoToggleKb()" title="Escribir el código" aria-label="Escribir el código"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <button class="icon-btn" onclick="openCamera()" title="Escanear con la cámara" aria-label="Escanear con la cámara"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    </div>
+    <button class="btn btn-secondary btn-block" style="margin:-4px 0 12px;font-size:15px;padding:10px" onclick="acoBuscarNombre()">Sin código · buscar por nombre</button>
+    <div id="aco-card"></div>
+    <div class="tabs" id="aco-tabs"></div>
+    <div id="aco-rows"></div>
+    <button class="btn btn-secondary btn-block" style="margin-top:18px" onclick="acoVolver()">Volver a la recepción</button>
+  </div>
+</div>
+
 <!-- ═══════════ ADMIN (§6.8, §6.9) — PIN from recibo/config/admin_pin.txt, held in memory only ═══════════ -->
 <div class="screen" id="screen-admin">
   <div class="topbar"><button class="back" onclick="goInicio()">← Inicio</button><div class="topbar-title">Admin</div></div>
@@ -598,6 +627,7 @@ const DEMO=(()=>{
   if(!st || st.v!==1) st={ v:1, nextId:1, tables:{ rec_events:[], rec_alert_config:[], rec_alerts:[], rec_codigos_fix:[], rec_pd_entradas:[] }, files:{}, ls:{}, hechos:{} };
   if(!st.tables.rec_codigos_fix) st.tables.rec_codigos_fix=[]; // state saved before Comercial → Códigos
   if(!st.tables.rec_pd_entradas) st.tables.rec_pd_entradas=[]; // … and before Calendario → entradas
+  for(const t of ['sh_eventos','sh_posiciones']) if(!st.tables[t]) st.tables[t]=[]; // Acomodo's feed to Sorting Hub (acomodo-plan §2)
   // localStorage → memory. Methods live on the prototype so Object.keys(localStorage) lists only the items, as on a real Storage.
   function MemStorage(){}
   MemStorage.prototype.getItem=function(k){ return Object.prototype.hasOwnProperty.call(this,k)?this[k]:null; };
@@ -1168,7 +1198,7 @@ async function fetchSorting(slug, keepCache=true){
     const k=codeKey(it[1]); if(k && !bc.has(k)) bc.set(k,it);
     const n=normName(it[0]); if(n && !nm.has(n)) nm.set(n,it);
   }
-  return { bc, nm, status, updatedAt:data&&data.updatedAt };
+  return { bc, nm, status, updatedAt:data&&data.updatedAt, count:((data&&data.items)||[]).length };
 }
 // B01–B16 are freezer aisles (Sorting Hub §12.1)
 const FREEZER_AISLE_RE=/^B\d{2}$/;
@@ -2329,6 +2359,7 @@ function toggleKeyboard(){
 function overlayOpen(){ return modalOpen() || document.getElementById('sheet').classList.contains('open') || document.getElementById('camera-overlay').classList.contains('open'); }
 // The scan field gets focus back unless something the receptor is typing into is open.
 function focusScan(){
+  if(screenActive('screen-acomodo')){ acoFocusScan(); return; }
   const go=()=>{
     if(!document.getElementById('screen-recibir').classList.contains('active') || overlayOpen() || S.corrigiendo) return;
     if(S.current){ const q=document.getElementById('qty-input'); if(q && document.activeElement!==q) q.focus(); return; }
@@ -2351,6 +2382,7 @@ function resolveCode(raw){
   return null;
 }
 async function processScan(raw, metodo){
+  if(screenActive('screen-acomodo')){ acoScan(raw, metodo); return; }
   const code=stripScanArtifacts(raw); if(!code || overlayOpen()) return;
   if(code.length<4){ toast('Escaneo incompleto — vuelve a escanear'); return; } // no real barcode is this short
   if(S.closedInfo){ toast('Esta recepción ya se cerró'); return; }
@@ -4207,13 +4239,14 @@ async function openRecepciones(pd){
   el.innerHTML='<h2>Recepciones cerradas</h2><div class="muted" style="margin-bottom:10px">Últimos 30 días, con las entregas parciales. Ábrela para registrar la recepción en el sistema.</div>'
     +(list.length?list.map((r,i)=>`<button class="res-item" onclick="openRecepcion(window._recepList[${i}],'lista')"><div style="flex:1">
       ${isPdArea(r.area)?`<div class="res-name">${escapeHtml(r.proveedor||areaName(r.area))} · ${fechaLarga(r.fecha)}</div>
-      <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}cerrada ${localHM(new Date(r.ts))} · ${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.lineas||0} productos · ${r.diferencias?`<b style="color:var(--orange)">${r.diferencias} con diferencia</b>`:'sin diferencias'}</div>`
+      <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}cerrada ${localHM(new Date(r.ts))} · ${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.lineas||0} productos · ${r.diferencias?`<b style="color:var(--orange)">${r.diferencias} con diferencia</b>`:'sin diferencias'}</div>${acoActivo(r)?`<div class="res-sub aco-cnt" data-sid="${escapeHtml(r.session_id)}"></div>`:''}`
       :r.parcial?`<div class="res-name">${fechaLarga(r.fecha)} · <span class="tag orange">entrega parcial ${r.entrega}</span></div>
       <div class="res-sub">${r.fecha_entrega&&r.fecha_entrega!==r.fecha?fechaLarga(r.fecha_entrega)+', ':''}${localHM(new Date(r.ts))} · ${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.productos||0} productos en esta entrega</div>`
       :`<div class="res-name">${fechaLarga(r.fecha)} · cerrada ${localHM(new Date(r.ts))}${r.entregas?` · ${r.entregas} entregas`:''}</div>
       <div class="res-sub">${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.lineas||0} productos · ${r.diferencias?`<b style="color:var(--orange)">${r.diferencias} con diferencia</b>`:'sin diferencias'}${r.fecha_corta?` · ${r.fecha_corta} con fecha corta`:''}${r.danadas?` · ${r.danadas} con dañadas`:''}</div>`}
       ${(r.badges||[]).map(b=>`<span class="badge-warn">${escapeHtml(b)}</span>`).join('')}</div><span style="font-size:20px">›</span></button>`).join('')
       :`<div class="empty-hint">No hay recepciones${_recepPd?' de proveedor':''} cerradas en los últimos 30 días.</div>`);
+  acoListaConteos(list);
 }
 async function verResumenCerrado(){
   const sid=INI.active && INI.active.data && INI.active.data.session_id; if(!sid) return;
@@ -4276,7 +4309,7 @@ function renderRecepcion(){
     <div class="info-card">Cerrada ${I.fecha_entrega&&I.fecha_entrega!==I.fecha?'el '+fechaLarga(I.fecha_entrega)+' ':''}a las ${localHM(new Date(I.ts))} por ${escapeHtml((I.receptores||[I.receptor]).join(', '))}<br>
       ${I.productos||0} productos en esta entrega · ${I.recibidas_total||0} de ${I.lineas||0} del envío recibidos hasta aquí
       <div class="muted" style="margin-top:4px">Lo que falta se recibe en la siguiente entrega; las diferencias se revisan al cerrar toda la recepción.</div></div>`
-    :RV.pd?pdRecepcionHead(I)+(I.lineas_todas?`<div id="fac-box">${rvSoloVer()?(RV.facRO||''):FACV&&FACV.info.session_id===I.session_id?facBoxInner():''}</div>`:''):`<h2>Recepción del ${fechaLarga(I.fecha)}</h2>
+    :RV.pd?pdRecepcionHead(I)+(I.lineas_todas?`<div id="fac-box">${rvSoloVer()?(RV.facRO||''):FACV&&FACV.info.session_id===I.session_id?facBoxInner():''}</div>`:'')+(acoActivo(I)?`<div id="aco-box">${acoBoxHtml(I)}</div>`:''):`<h2>Recepción del ${fechaLarga(I.fecha)}</h2>
     <div class="info-card">Cerrada a las ${localHM(new Date(I.ts))} por ${escapeHtml((I.receptores||[I.receptor]).join(', '))}${I.entregas?` · en ${I.entregas} entregas`:''}<br>
       ${I.lineas||0} productos · ${I.diferencias?`<b style="color:var(--orange)">${I.diferencias} con diferencia</b>`:'sin diferencias'}${I.no_esperados?` · ${I.no_esperados} no esperado(s)`:''}${I.fecha_corta?` · <b style="color:var(--orange)">${I.fecha_corta} con fecha corta</b>`:''}${I.danadas?` · <b style="color:var(--orange)">${I.danadas} con dañadas</b>`:''}
       <div>${(I.badges||[]).map(b=>`<span class="badge-warn">${escapeHtml(b)}</span>`).join('')}</div></div>`)+`
@@ -4297,6 +4330,7 @@ function renderRecepcion(){
     <div class="muted" id="rv-hint"></div><div class="muted" id="rv-count" style="margin-bottom:8px"></div><div id="rv-rows"></div>
     ${RV.pd&&!P&&RV.from!=='admin'&&RV.from!=='comercial'?`<button class="btn btn-primary btn-block" style="margin-top:18px;min-height:56px;font-size:17px" onclick="goInicio()">Terminar e ir al menú principal</button>`:''}`;
   renderRecepcionRows();
+  if(!P && acoActivo(I)) acoBoxLoad(I);
 }
 function renderRecepcionRows(){
   const f=RV.f, words=normName(f.q).split(' ').filter(Boolean);
@@ -4343,6 +4377,321 @@ function rvCorrHtml(r){
     <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:6px"><button class="btn btn-secondary" ${RV.corrBusy?'disabled':''} onclick="rvCorrCancel()">Cancelar</button><button class="btn btn-primary" ${RV.corrBusy?'disabled':''} onclick="rvCorrGuardar(${r.i})">${RV.corrBusy?'Guardando…':'Guardar'}</button></div>
     <div class="muted" style="margin-top:6px">Se vuelve a guardar el cierre${FACV&&FACV.saved&&!FACV.saved.detalle.manual?' y se compara otra vez con la factura':''}.</div></div>`;
 }
+/* ════════════════════════════════════════════════════════════════════════════════════
+   ACOMODO (acomodo-plan.md, phase 1 · 2026-12-02) — after a supplier reception is closed, the receptor puts away
+   what arrived: scan one piece of each product received, then «Lo puse aquí» (the sorting's position) or «Lo puse
+   en otro lugar» / «¿Dónde lo pusiste?» (typed Pasillo-Estante-Nivel). Never blocks the close; nothing is
+   remembered between visits (state = rec_events tipo 'acomodo', latest per sku_key wins). No bulk confirm (rule 2):
+   every product needs its own scan, or a name search when it has no code (metodo 'nombre').
+   Feed (plan §2, option A, Jose 2026-12-01): each answer also goes to Sorting Hub's own tables so its coordinator
+   report and Actividad pick it up as-is — sh_eventos (confirmado | sugerido, origen 'recibo') and, for a suggestion,
+   sh_posiciones (same row shape Sorting Hub writes). Insert only, through their unique keys; test-hub never feeds.
+   ════════════════════════════════════════════════════════════════════════════════════ */
+const ACOMODO_HUBS=['mh-contry'];        // pilot (Jose, 2026-12-01); supplier receptions only
+const ACO_HORAS=24;                      // answers can be given or changed until 24 h after the close
+const SH_HUBS=new Set(['mh-contry','mh-cumbres','mh-guadalupe','mh-san-nicolas','mh-avicola','mh-zapopan','mh-condesa','ch-guadalupe']); // sh_* check constraint
+function acoActivo(I){ return !!(I && isPdArea(I.area) && !I.parcial && (ACOMODO_HUBS.includes(I.hub) || (IS_LOCAL && I.hub==='test-hub') || DEMO)); }
+function acoVigente(I){ if(DEMO) return true; const t=Date.parse(I && I.ts); return !t || serverNow().getTime()-t < ACO_HORAS*3600e3; } // modo prueba: its planted closes are days old
+// What stayed in the hub: products received (no solicitados, rejected and «No llegó» went back or never came).
+function acoProductos(I, rows){
+  const bcBy=new Map((rows||[]).filter(r=>r.barcode).map(r=>[rvSkuOf(r), r.barcode]));
+  const src=I.lineas_todas ? I.lineas_todas.filter(l=>!l.no_solicitado && Number(l.recibido)>0)
+      .map(l=>({ sku_key:l.sku_key, producto:l.producto, kgpz:l.kgpz==='Kg'?'Kg':'Pz', rec:Number(l.recibido), pack:Number(l.pack_n)||0,
+        barcode:bcBy.get(l.sku_key) || (/^name:/.test(l.sku_key)?'':l.sku_key) }))
+    : (rows||[]).filter(r=>!r.pns && r.rec>0).map(r=>({ sku_key:rvSkuOf(r), producto:r.producto, kgpz:r.kgpz, rec:r.rec, pack:r.pack||0, barcode:r.barcode||'' }));
+  return src.map((p,i)=>Object.assign(p, { i, _n:normName(p.producto) }));
+}
+// Latest answer per sku_key: this phone's unsent ones too
+async function acoRespuestas(sid){
+  const evs=await pgSelectAll('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.acomodo&select=sku_key,producto,metodo,detalle,ts,receptor&order=id.asc`);
+  const seen=new Set(evs.map(e=>e.detalle&&e.detalle.uid));
+  for(const e of OUTBOX) if(e.session_id===sid && e.tipo==='acomodo' && !seen.has(e.detalle.uid)) evs.push(e);
+  const m=new Map(); for(const e of evs) m.set(e.sku_key, e);
+  return m;
+}
+
+/* ── Box in the closed view (and the count in the Recepciones list) ── */
+let ACOB=null; // { sid, total, hechos, err }
+function acoBoxHtml(I){
+  const B=ACOB && ACOB.sid===I.session_id ? ACOB : null;
+  if(!B) return '';
+  if(B.err) return `<div class="note">Acomodo: sin conexión para leer el avance.</div>`;
+  if(!B.total) return '';
+  const fin=B.hechos>=B.total, puede=!rvSoloVer() && RV && RV.from!=='admin' && acoVigente(I);
+  return `<div class="info-card"><div style="font-size:17px;font-weight:800;margin-bottom:2px">Acomodar lo recibido · ${B.hechos} de ${B.total}</div>
+    <div class="muted" style="margin-bottom:${puede?10:0}px">${fin?'Todo lo recibido tiene su lugar confirmado o sugerido.':'Escanea una pieza de cada producto al acomodarlo y confirma su lugar en el sorting.'}</div>
+    ${puede?`<button class="btn ${fin?'btn-secondary':'btn-primary'} btn-block" onclick="openAcomodo()">${fin?'Ver el acomodo':B.hechos?'Seguir acomodando':'Empezar a acomodar'}</button>`:''}</div>`;
+}
+async function acoBoxLoad(I){
+  const sid=I.session_id, total=acoProductos(I, RV&&RV.rows).length;
+  try{ const m=await acoRespuestas(sid); ACOB={ sid, total, hechos:acoProductos(I, RV&&RV.rows).filter(p=>m.has(p.sku_key)).length }; }
+  catch(_){ ACOB={ sid, total, err:true }; }
+  const el=document.getElementById('aco-box');
+  if(el && RV && RV.info.session_id===sid) el.innerHTML=acoBoxHtml(I);
+}
+async function acoListaConteos(list){
+  const rs=list.filter(r=>acoActivo(r) && r.lineas_todas); if(!rs.length) return;
+  let evs; try{ evs=await pgSelectAll('rec_events', `tipo=eq.acomodo&session_id=in.(${rs.map(r=>'"'+encodeURIComponent(r.session_id)+'"').join(',')})&select=session_id,sku_key`); }catch(_){ return; }
+  for(const r of rs){
+    const el=document.querySelector(`.aco-cnt[data-sid="${CSS.escape(r.session_id)}"]`); if(!el) continue;
+    const ps=acoProductos(r), k=new Set(evs.filter(e=>e.session_id===r.session_id).map(e=>e.sku_key)), n=ps.filter(p=>k.has(p.sku_key)).length;
+    if(ps.length) el.innerHTML=n>=ps.length?`Acomodo completo · ${n} de ${ps.length}`:`<b>Acomodo ${n} de ${ps.length}</b>`;
+  }
+}
+
+/* ── The screen ── */
+let ACO=null; // { info, from, prods, ans:Map, so, soErr, foco:{p, metodo, via, codigo}|{fuera}, form, tab, busy }
+async function openAcomodo(){
+  if(!RV || !RV.info) return;
+  const I=RV.info;
+  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:'pend', busy:false, cargando:true };
+  document.getElementById('aco-title').textContent=`Acomodar · ${I.proveedor||areaName(I.area)}`;
+  document.getElementById('aco-card').innerHTML=''; document.getElementById('aco-rows').innerHTML='<div class="muted">Cargando…</div>';
+  showScreen('screen-acomodo'); acoRender();
+  const A=ACO;
+  const [so, ans]=await Promise.all([ fetchSorting(I.hub).catch(()=>null), acoRespuestas(I.session_id).catch(()=>null) ]);
+  if(ACO!==A) return;
+  A.cargando=false;
+  A.so=so && so.bc.size ? so : null; A.soErr=!A.so;
+  if(ans) A.ans=ans; else A.ansErr=true;
+  acoOrdenar(); acoRender(); acoFocusScan();
+}
+function acoVolver(){
+  ACO=null; showScreen('screen-recepciones');
+  if(RV) renderRecepcion();
+}
+// Where the sorting puts a product: by barcode, then by exact name (same as positionOf).
+function acoPosDe(p){
+  const it=ACO && ACO.so ? (ACO.so.bc.get(codeKey(p.barcode)) || ACO.so.nm.get(p._n)) : null;
+  const pasillo=it?String(it[2]||'').trim().toUpperCase():'', estante=it?String(it[3]||'').trim():'', nivel=it?String(it[4]||'').trim():'';
+  return { it, pasillo, estante, nivel, completa:!!(pasillo && estante && nivel),
+    texto:[pasillo,estante,nivel].some(Boolean)?[pasillo||'—',estante||'—',nivel||'—'].join('-'):'', // Sorting Hub's posActual
+    palabra:FREEZER_AISLE_RE.test(pasillo)?'Congelador':'Canasta' };
+}
+// «Sin posición» first (the real gap), then the walk through the aisles
+function acoOrdenar(){
+  const k=v=>String(v).padStart(4,'0');
+  ACO.prods.sort((a,b)=>{ const x=acoPosDe(a), y=acoPosDe(b);
+    return (x.completa-y.completa) || (x.completa ? `${x.pasillo}|${k(x.estante)}|${k(x.nivel)}`.localeCompare(`${y.pasillo}|${k(y.estante)}|${k(y.nivel)}`,'es',{numeric:true}) : 0) || a._n.localeCompare(b._n); });
+}
+function acoQty(p){ return p.pack ? pkTxt(p.rec, p) : `${fmtQty(p.rec, p.kgpz)} ${unitOf(p.kgpz)}`; }
+function acoRespHtml(a){
+  const d=a.detalle||{};
+  return d.resultado==='confirmado' ? `En su lugar · <span class="aco-pos">${escapeHtml(d.pos_usada)}</span>`
+    : d.resultado==='cambio' ? `En otro lugar · <span class="aco-pos">${escapeHtml(d.pos_usada)}</span> (sorting: ${escapeHtml(d.pos_sorting||'—')})`
+    : `Sin posición · lo pusiste en <span class="aco-pos">${escapeHtml(d.pos_usada)}</span>`;
+}
+function acoRender(){
+  const A=ACO; if(!A) return;
+  const total=A.prods.length, hechos=A.prods.filter(p=>A.ans.has(p.sku_key)).length;
+  document.getElementById('aco-progress').innerHTML=A.cargando?'Cargando…':`<b>${hechos}</b> de ${total} productos acomodados`;
+  document.getElementById('aco-bar').style.width=(total?Math.round(hechos*100/total):0)+'%';
+  const vig=acoVigente(A.info);
+  document.getElementById('aco-banner').innerHTML=A.cargando?''
+    :A.soErr?`<div class="err-box">No se pudo leer el sorting de ${escapeHtml(hubName(A.info.hub))}. Sin él no se puede confirmar el lugar.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="openAcomodo()">Volver a intentar</button></div>`
+    :A.ansErr?`<div class="err-box">Sin conexión: no se pudo leer lo que ya se acomodó.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="openAcomodo()">Volver a intentar</button></div>`
+    :!vig?`<div class="note">Pasaron más de ${ACO_HORAS} horas desde el cierre: el acomodo ya no se puede cambiar.</div>`
+    :hechos>=total&&total?`<div class="note">Listo: todo lo recibido tiene su lugar confirmado o sugerido. Puedes cambiar una respuesta escaneando el producto otra vez.</div>`:'';
+  const bloqueado=A.cargando || A.soErr || A.ansErr || !vig;
+  document.getElementById('aco-scan-row').style.display=bloqueado?'none':'';
+  document.getElementById('aco-scan-row').nextElementSibling.style.display=bloqueado?'none':'';
+  document.getElementById('aco-card').innerHTML=bloqueado?'':acoCardHtml();
+  if(A.cargando){ document.getElementById('aco-tabs').innerHTML=''; return; }
+  const F={ pend:p=>!A.ans.has(p.sku_key), hechos:p=>A.ans.has(p.sku_key), todos:()=>true };
+  document.getElementById('aco-tabs').innerHTML=[['pend','Pendientes'],['hechos','Hechos'],['todos','Todos']]
+    .map(([k,n])=>`<button class="choice ${A.tab===k?'sel':''}" onclick="acoTab('${k}')">${n} · ${A.prods.filter(F[k]).length}</button>`).join('');
+  const rows=A.prods.filter(F[A.tab]);
+  document.getElementById('aco-rows').innerHTML=rows.map(p=>{ const pos=acoPosDe(p), a=A.ans.get(p.sku_key);
+    return `<div class="aco-row ${a?'hecho':''}">${imgTag(p.barcode, p.producto, 'thumb')}<div style="flex:1;min-width:0">
+      <div class="res-name">${nameHtml(p.producto)}</div>
+      <div class="res-sub">${acoQty(p)} · ${pos.completa?`<span class="aco-pos">${escapeHtml(pos.texto)}</span>`:`<b>Sin posición</b>${pos.texto?' ('+escapeHtml(pos.texto)+')':''}`}${p.barcode?'':' · sin código: búscalo por nombre'}</div>
+      ${a?`<div class="res-sub">${acoRespHtml(a)}</div>`:''}</div></div>`; }).join('')
+    || `<div class="empty-hint">${A.tab==='pend'?(total?'Nada pendiente.':'No llegó ningún producto: no hay nada que acomodar.'):'Todavía nada.'}</div>`;
+}
+function acoTab(t){ ACO.tab=t; acoRender(); }
+function acoCardHtml(){
+  const A=ACO, f=A.foco; if(!f) return '';
+  if(f.fuera) return `<div class="pcard noesp"><div class="pcard-name" style="margin-top:8px">${f.producto?nameHtml(f.producto):'Código no reconocido'}</div>
+    <div class="note" style="margin-top:4px">${f.producto?'No viene en esta recepción: aquí no se registra.'+(f.pos?` En el sorting está en <b>${escapeHtml(f.pos)}</b>.`:''):`El código ${escapeHtml(f.codigo)} no está en esta recepción. Vuelve a escanear o búscalo por nombre.`}</div>
+    <div class="pcard-actions" style="grid-template-columns:1fr 1fr">${f.producto?'':`<button class="btn btn-secondary" onclick="acoBuscarNombre()">Buscar por nombre</button>`}<button class="btn btn-primary" style="${f.producto?'grid-column:1/-1':''}" onclick="acoCerrarFoco()">Siguiente</button></div></div>`;
+  const p=f.p, pos=acoPosDe(p), a=A.ans.get(p.sku_key);
+  const top=`<div class="pcard-top">${imgTag(p.barcode, p.producto, 'pcard-img')}<div class="basket">${pos.completa
+      ? `<div class="basket-l">${pos.palabra}</div><div class="basket-letter ${pos.pasillo.length>2?'long':''}">${escapeHtml(pos.pasillo)}</div><div class="basket-pos">${escapeHtml(pos.texto)}</div>`
+      : `<div class="basket-none">Sin posición en el sorting${pos.texto?`<br>(incompleta: ${escapeHtml(pos.texto)})`:''}</div>`}</div></div>
+    <div class="pcard-name">${nameHtml(p.producto)}</div>
+    <div class="pcard-tags"><span class="tag">${acoQty(p)} recibido${p.rec===1?'':'s'}</span>${p.barcode?`<span class="tag">${escapeHtml(p.barcode)}</span>`:''}${f.metodo==='nombre'?'<span class="tag">buscado por nombre</span>':''}</div>`;
+  if(a && !A.editar) return `<div class="pcard">${top}<div class="aco-done">${acoRespHtml(a)}</div>
+    <div class="pcard-actions" style="grid-template-columns:1fr 1fr"><button class="btn btn-secondary" onclick="acoCambiar()">Cambiar respuesta</button><button class="btn btn-primary" onclick="acoCerrarFoco()">Siguiente</button></div></div>`;
+  if(pos.completa && !A.form) return `<div class="pcard">${top}<div class="aco-q">¿Lo pusiste en ${escapeHtml(pos.texto)}?</div>
+    <div class="pcard-actions" style="grid-template-columns:1fr 1fr"><button class="btn btn-secondary" ${A.busy?'disabled':''} onclick="acoOtroLugar()">Lo puse en otro lugar</button><button class="btn btn-primary" ${A.busy?'disabled':''} onclick="acoAqui()">Lo puse aquí</button></div></div>`;
+  const prev=a && a.detalle && a.detalle.resultado!=='confirmado' ? String(a.detalle.pos_usada||'').split('-') : [];
+  const v=k=>escapeHtml(prev[k]||'');
+  return `<div class="pcard">${top}<div class="aco-q">${pos.completa?'¿Dónde lo pusiste?':'Este producto no tiene posición. ¿Dónde lo pusiste?'}</div>
+    <div class="muted" style="font-size:13px">${pos.completa?`En el sorting está en <b>${escapeHtml(pos.texto)}</b>. Escribe dónde quedó: se envía al coordinador para cambiarlo.`:'Escribe dónde quedó: se envía al coordinador para darle posición en el sorting.'}</div>
+    <div class="aco-form">
+      <label>Pasillo<input id="aco-p" class="text-input" type="text" autocomplete="off" autocapitalize="characters" value="${v(0)}" oninput="this.value=this.value.toUpperCase()" onkeydown="acoFormKey(event,0)"></label>
+      <label>Estante<input id="aco-e" class="text-input" type="text" inputmode="decimal" autocomplete="off" value="${v(1)}" onkeydown="acoFormKey(event,1)"></label>
+      <label>Nivel<input id="aco-n" class="text-input" type="text" inputmode="decimal" autocomplete="off" value="${v(2)}" onkeydown="acoFormKey(event,2)"></label>
+    </div>
+    <div class="qty-err" id="aco-err"></div>
+    <div class="pcard-actions" style="grid-template-columns:1fr 2fr"><button class="btn btn-secondary" ${A.busy?'disabled':''} onclick="acoCancelarForm()">Cancelar</button><button class="btn btn-primary" ${A.busy?'disabled':''} onclick="acoEnviarPos()">Enviar al coordinador</button></div></div>`;
+}
+function acoFormKey(e, k){ if(e.key!=='Enter') return; e.preventDefault(); if(k<2) document.getElementById(['aco-p','aco-e','aco-n'][k+1]).focus(); else acoEnviarPos(); }
+function acoCerrarFoco(){ ACO.foco=null; ACO.form=ACO.editar=false; acoRender(); acoFocusScan(); }
+// Change an answer: the same question again (or the form, for a product with no position)
+function acoCambiar(){ ACO.editar=true; ACO.form=false; acoRender(); }
+function acoOtroLugar(){ ACO.form=true; acoRender(); }
+function acoCancelarForm(){
+  const pos=acoPosDe(ACO.foco.p);
+  if(pos.completa){ ACO.form=false; acoRender(); return; }            // back to «¿Lo pusiste en …?»
+  if(ACO.ans.has(ACO.foco.p.sku_key)){ ACO.editar=false; acoRender(); return; } // keep the answer it had
+  acoCerrarFoco();
+}
+
+/* ── Scan / search ── */
+const acoScanEl=document.getElementById('aco-scan');
+let _acoScanT=null;
+acoScanEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(_acoScanT); const v=acoScanEl.value; acoScanEl.value=''; acoScan(v, acoScanEl.getAttribute('inputmode')==='none'?'scanner':'teclado'); } });
+acoScanEl.addEventListener('input', ()=>{ clearTimeout(_acoScanT); const v=acoScanEl.value; if(!v || acoScanEl.getAttribute('inputmode')!=='none') return;
+  _acoScanT=setTimeout(()=>{ acoScanEl.value=''; acoScan(v, 'scanner'); }, SCAN_AUTO_SUBMIT_MS); });
+acoScanEl.addEventListener('blur', ()=>setTimeout(()=>{ if(document.activeElement===document.body) acoFocusScan(); }, 60));
+document.getElementById('screen-acomodo').addEventListener('click', e=>{ if(!e.target.closest('button, a, input, select, label, textarea')) acoFocusScan(); });
+function acoToggleKb(){
+  const on=acoScanEl.getAttribute('inputmode')==='none';
+  acoScanEl.setAttribute('inputmode', on?'numeric':'none');
+  document.getElementById('aco-kb').classList.toggle('on', on);
+  acoScanEl.placeholder=on?'Escribe el código y pulsa Enter':'Escanea una pieza…';
+  acoScanEl.blur(); setTimeout(()=>acoScanEl.focus(), 30);
+}
+// The scan field gets focus back unless the receptor is typing a position
+function acoFocusScan(){
+  const go=()=>{
+    if(!screenActive('screen-acomodo') || overlayOpen() || (ACO && ACO.form)) return;
+    if(document.activeElement!==acoScanEl && acoScanEl.offsetParent) acoScanEl.focus();
+  };
+  go(); setTimeout(go, 30);
+}
+let _acoLast={ code:'', time:0 };
+function acoScan(raw, metodo){
+  const A=ACO, code=stripScanArtifacts(raw); if(!A || !code || overlayOpen()) return;
+  if(A.cargando){ toast('Todavía cargando el sorting, vuelve a escanear en un momento'); return; }
+  if(A.soErr || A.ansErr || !acoVigente(A.info)) return;
+  if(code.length<4){ toast('Escaneo incompleto — vuelve a escanear'); return; }
+  const now=Date.now(); if(code===_acoLast.code && now-_acoLast.time<1500) return; _acoLast={ code, time:now };
+  if(A.form && A.foco && !A.foco.fuera){ toast('Primero termina la posición de este producto o pulsa Cancelar'); return; }
+  const city=S.hubCities[A.info.hub] || S.hubCities[CITY_SLUG[A.info.hub]];
+  const buscar=c=>{ const k=codeKey(c); if(!k) return null;
+    let p=A.prods.find(x=>x.barcode && (codeKey(x.barcode)===k || bcMatch(k, codeKey(x.barcode))));
+    if(!p){ const n=imgName(pickEntry(k, city)); if(n) p=A.prods.find(x=>x._n===normName(n)); }
+    return p; };
+  let p=buscar(code); if(!p){ const g=extractEmbeddedGTIN(code.replace(/\D/g,'')); if(g) p=buscar(g); }
+  const via=metodo==='camara'?'camara':metodo==='teclado'?'teclado':'scanner';
+  if(p){ vibrate(true); A.foco={ p, metodo:'escaneo', via, codigo:code }; A.form=A.editar=false; acoRender(); acoFocusScan(); return; }
+  vibrate(false);
+  const k=codeKey(code), it=A.so && A.so.bc.get(k), n=it?it[0]:imgName(pickEntry(k, city));
+  const pos=it?[it[2],it[3],it[4]].map(v=>String(v||'').trim()).filter(Boolean).join('-'):'';
+  A.foco={ fuera:true, producto:n||'', pos, codigo:code }; A.form=A.editar=false; acoRender();
+}
+let _acoHits=[];
+function acoBuscarNombre(){
+  if(!ACO || ACO.cargando || ACO.soErr) return;
+  openSheet('Buscar por nombre', `<div class="note" style="margin-bottom:10px">Solo para productos sin código o que no se dejan escanear. Se avisa al coordinador que se buscó por nombre.</div>
+    <input id="aco-q" class="text-input" type="text" autocomplete="off" placeholder="Nombre del producto…">
+    <div id="aco-q-res" style="margin-top:10px"></div>`);
+  const i=document.getElementById('aco-q');
+  let t=null; i.addEventListener('input', ()=>{ clearTimeout(t); t=setTimeout(()=>acoBuscarPinta(i.value), 120); });
+  acoBuscarPinta(''); setTimeout(()=>i.focus(), 60);
+}
+function acoBuscarPinta(q){
+  const el=document.getElementById('aco-q-res'); if(!el || !ACO) return;
+  const w=normName(q).split(' ').filter(Boolean);
+  // Products without a code first: those are the ones this search is for
+  _acoHits=ACO.prods.filter(p=>w.every(x=>p._n.includes(x))).sort((a,b)=>(!!a.barcode-!!b.barcode) || a._n.localeCompare(b._n));
+  el.innerHTML=_acoHits.map((p,i)=>`<button class="res-item" onclick="acoPick(${i})">${imgTag(p.barcode, p.producto, 'thumb')}
+    <div style="flex:1;min-width:0"><div class="res-name">${nameHtml(p.producto)}</div><div class="res-sub">${p.barcode?escapeHtml(p.barcode):'sin código'}${ACO.ans.has(p.sku_key)?' · ya acomodado':''}</div></div></button>`).join('')
+    || '<div class="muted">Sin resultados. Prueba con menos letras o otra palabra.</div>';
+}
+function acoPick(i){
+  const p=_acoHits[i]; if(!p) return;
+  closeSheet();
+  ACO.foco={ p, metodo:'nombre', via:'nombre', codigo:'' }; ACO.form=ACO.editar=false; acoRender(); acoFocusScan();
+}
+
+/* ── Answers ── */
+function acoAqui(){ const p=ACO.foco.p, pos=acoPosDe(p); if(!pos.completa) return;
+  acoGuardar('confirmado', { pasillo:pos.pasillo, estante:pos.estante, nivel:pos.nivel }); }
+function acoPosPart(v){ return String(v||'').toUpperCase().replace(/[\s-]/g,'').replace(/^([A-Z]*)0+(?=\d)/,'$1'); } // Sorting Hub's posPart
+function acoEnviarPos(){
+  const p=ACO.foco.p, pos=acoPosDe(p), err=document.getElementById('aco-err');
+  const [pasillo, estante, nivel]=['aco-p','aco-e','aco-n'].map(id=>document.getElementById(id).value.replace(/[\s-]/g,'').toUpperCase());
+  if(!pasillo || !estante || !nivel){ err.textContent='Llena pasillo, estante y nivel.'; return; }
+  const iguales=[pasillo,estante,nivel].map(acoPosPart).join('-')===[pos.pasillo,pos.estante,pos.nivel].map(acoPosPart).join('-');
+  if(pos.completa && iguales){ err.textContent='Es la misma posición del sorting: usa «Lo puse aquí».'; return; }
+  if(!/^[A-Z]{1,2}\d{0,2}$/.test(pasillo)){ err.textContent='Pasillo: una letra (B01 a B16 para congelador).'; return; }
+  if(!/^\d{1,3}(\.\d{1,2})?$/.test(estante) || !/^\d{1,3}(\.\d{1,2})?$/.test(nivel)){ err.textContent='Estante y nivel son números.'; return; }
+  acoGuardar(pos.completa?'cambio':'sin', { pasillo, estante, nivel });
+}
+function acoGuardar(resultado, P){
+  const A=ACO, I=A.info, f=A.foco, p=f.p, pos=acoPosDe(p), prev=A.ans.get(p.sku_key);
+  const usada=`${P.pasillo}-${P.estante}-${P.nivel}`, now=serverNow(), feed=SH_HUBS.has(I.hub);
+  const codigo=(pos.it && pos.it[1]) || p.barcode || '', clave=codigo?codeKey(codigo):'n:'+p._n;
+  const sh={};
+  if(feed){
+    sh.evento=acoUuid();
+    shQueue('sh_eventos', 'client_id', { client_id:sh.evento, ts:now.toISOString(), hub:I.hub, tipo:resultado==='confirmado'?'confirmado':'sugerido',
+      clave:clave.slice(0,200), producto:String(p.producto).slice(0,300), pasillo:P.pasillo, estante:P.estante, nivel:P.nivel,
+      origen:'recibo', device:DEVICE_ID.slice(0,40), sorting_version:A.so && A.so.updatedAt ? String(A.so.updatedAt).slice(0,40) : null });
+    if(resultado!=='confirmado'){
+      sh.posicion=`${localDateStr(now)}_${localHM(now).replace(':','-')}_${I.hub}_${Math.random().toString(36).slice(2,8)}.json`;
+      // A second suggestion for the same product in this reception replaces the first one in Sorting Hub's report
+      const reemplaza=!!(prev && prev.detalle && prev.detalle.resultado!=='confirmado');
+      shQueue('sh_posiciones', 'archivo', { archivo:sh.posicion, ts:now.toISOString(), hub:I.hub, tipo:resultado, producto:String(p.producto).slice(0,300),
+        codigo:String(codigo).slice(0,60), pasillo:P.pasillo, estante:P.estante, nivel:P.nivel, actual:pos.texto, reemplaza, device:DEVICE_ID.slice(0,40) });
+    }
+  }
+  const ev={ session_id:I.session_id, hub:I.hub, area:I.area, fecha:I.fecha, tipo:'acomodo', sku_key:p.sku_key, producto:p.producto, cantidad:null,
+    metodo:f.metodo, receptor:I.receptor, device_id:DEVICE_ID, ts:now.toISOString(),
+    detalle:{ uid:newUid(), resultado, codigo:f.codigo||p.barcode||'', via:f.via, pos_sorting:pos.texto||null, pos_usada:usada,
+      sorting_version:A.so && A.so.updatedAt || null, quien:I.receptor, sh:feed?sh:false, cambia:prev?prev.detalle.uid:undefined } };
+  OUTBOX.push(ev); saveOutbox(); flushOutbox();
+  A.ans.set(p.sku_key, ev); A.form=A.editar=false;
+  if(ACOB && ACOB.sid===I.session_id) ACOB.hechos=A.prods.filter(x=>A.ans.has(x.sku_key)).length;
+  toast(resultado==='confirmado'?'Lugar confirmado':'Posición enviada al coordinador');
+  acoRender(); acoFocusScan();
+}
+function acoUuid(){
+  try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(_){}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c=>{ const r=Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); });
+}
+
+/* ── Sorting Hub feed queue (mr_sh_pending): insert only, ignore-duplicates on each table's unique key, so a
+   retry lands once. A 22xxx/23xxx data error can never succeed: dropped (logged), never blocks the queue. ── */
+const SH_PENDING_KEY='mr_sh_pending';
+function shPending(){ try{ return JSON.parse(localStorage.getItem(SH_PENDING_KEY)||'[]'); }catch(_){ return []; } }
+function shSetPending(l){ try{ localStorage.setItem(SH_PENDING_KEY, JSON.stringify(l)); }catch(_){} }
+function shQueue(t, c, row){ shSetPending(shPending().concat({ id:row[c], t, c, row })); setTimeout(shFlush, 0); }
+async function shInsert(table, conflict, row){
+  if(table!=='sh_eventos' && table!=='sh_posiciones') throw new Error('Solo sh_eventos / sh_posiciones'); // CLAUDE.md exception, insert only
+  const r=await sbReq(`${SB_URL}/rest/v1/${table}?on_conflict=${conflict}`,{ method:'POST',
+    headers:{ 'apikey':SB_KEY, 'Authorization':`Bearer ${SB_KEY}`, 'Content-Type':'application/json', 'Prefer':'resolution=ignore-duplicates,return=minimal' },
+    body:JSON.stringify([row]) });
+  if(!r.ok){ const t=await r.text(); let code=''; try{ code=JSON.parse(t).code||''; }catch(_){} const e=new Error(`${r.status}: ${t}`); e.code=code; throw e; }
+}
+let _shFlushing=false;
+async function shFlush(){
+  if(_shFlushing) return; _shFlushing=true;
+  try{
+    for(const q of shPending()){
+      try{ await shInsert(q.t, q.c, q.row); }
+      catch(e){ if(!/^2[23]/.test(e.code||'')) return; console.error('Sorting Hub rechazó', q, e); }
+      shSetPending(shPending().filter(x=>x.id!==q.id));
+    }
+  } finally { _shFlushing=false; }
+}
+window.addEventListener('online', ()=>shFlush());
+setInterval(()=>{ if(shPending().length) shFlush(); }, 20000);
+setTimeout(shFlush, 3000);
+
 function pdRecepcionHead(I){
   const regr=pdRegresar(RV.rows), dev=RV.rows.filter(r=>!r.pns && (r.exc>0||r.excFlag||r.rech>0)).length, fal=RV.rows.filter(r=>r.falt>0).length;
   return `<h2>${escapeHtml(I.proveedor||areaName(I.area))} · ${fechaLarga(I.fecha)}</h2>
@@ -6748,7 +7097,8 @@ function demoGenerar(){
       `${pr[2]} amarillo: cerrada ayer, su OC no está en «Resumen»`,
       `Arriba del calendario, todos los hubs: Contry con 1 por dar entrada y 1 con diferencias; Cumbres con ${pr[1]} «sin número de OC»`,
       '«Copiar mensaje para el hub» arma el mensaje con la etiqueta del hub de Admin → Slack (sin ella, avisa)',
-      'Una recepción de proveedor que cierres aquí aparece amarilla (nadie le ha dado entrada)');
+      'Una recepción de proveedor que cierres aquí aparece amarilla (nadie le ha dado entrada)',
+      `Acomodo (acomodo-plan): Inicio → Proveedor directo → MH Contry → «Recepciones de proveedor cerradas» → ${pr[0]} → «Empezar a acomodar». Lista «Sin posición» primero; escanea un producto → «Lo puse aquí» / «Lo puse en otro lugar»; el avance «n de m» sale en la lista y en la recepción. Lo que va a Sorting Hub queda en este modo prueba`);
   }
   /* ── Códigos → SKU proveedor (comercial-plan §3b): a «Sin coincidencia» CSV as Invoice Reader downloads it, planted once ── */
   const spvEspera=[];

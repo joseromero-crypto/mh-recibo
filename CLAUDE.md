@@ -21,9 +21,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - It only **reads** Armado's `picks` table, `solcitudesarmado/reports/*` and the public `masterview` bucket.
   Never write, alter or delete anything outside `recibo` / `rec_*`.
 - Sorting positions: read-only from bucket `sorting-hub` in this same project (Sorting Hub migrated here 2026-10-29).
-  **One exception (Jose, 2026-12-01; `acomodo-plan.md` §2, not built yet):** the Acomodo step may insert rows into
-  `sh_eventos` (`origen:'recibo'`) and write new `sorting-hub/posiciones/*.json` files, so Sorting Hub's report picks
-  them up. Insert/new files only: never update or delete there, never touch `sorting/`, `flags/` or `posiciones-estado/`.
+  **One exception (Jose, 2026-12-01; `acomodo-plan.md` §2, built 2026-12-02):** the Acomodo step inserts rows into
+  `sh_eventos` (`origen:'recibo'`) and `sh_posiciones` (Sorting Hub moved its suggestions from `posiciones/*.json` files
+  to this table), so Sorting Hub's report and Actividad pick them up. Insert only (`shInsert` refuses any other table),
+  never update or delete there, never touch the `sorting-hub` bucket (`sorting/`, `flags/`, `posiciones-estado/`).
 - Product photos (Masterview): read-only from the public bucket `masterview` (`latest.json`, `version.txt`), uploaded only
   in Invoice Reader. `loadImageDB`: `masterview/`, then the last cached copy whatever its version, then the bundled
   `imagedb.json` (a full copy of `latest.json`). Cached in Cache Storage `calii-masterview`, not localStorage; `sw.js`
@@ -297,6 +298,32 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   scanned), «Si llegó, también regrésalo» (billed, not on the OC or above it) and the close button. Replaces `pdBRenderResumen`
   wherever older notes say Resumen for modo botones; the blind-count flow keeps `pdRenderResumen`. The closed view repeats the
   return list on top (`pdRecepcionHead`) and has «Copiar lista para el sistema». While it's open `pdBListRender` draws nothing (same input ids).
+
+## Acomodo (acomodo-plan.md — phase 1 built 2026-12-02)
+- After a supplier reception is closed, the receptor puts away what arrived: one piece of each product scanned, then «Lo puse
+  aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). Pilot `ACOMODO_HUBS=['mh-contry']`,
+  supplier receptions only (`acoActivo`; also test-hub on localhost and any hub in Modo prueba). Never blocks the close.
+- Entry: box «Acomodar lo recibido · n de m» in the closed PD view under the invoice box (`#aco-box`, `acoBoxHtml`/`acoBoxLoad`,
+  state `ACOB`; button hidden for Admin, Comercial and after `ACO_HORAS`=24 h from the close, `acoVigente`, skipped in Modo prueba)
+  and «Acomodo n de m» on each supplier row of Recepciones (`acoListaConteos`, one query). Screen `screen-acomodo`
+  (`openAcomodo`, state `ACO`, back = `acoVolver` → `renderRecepcion`).
+- Products = `lineas_todas` with recibido > 0 and not no solicitado (`acoProductos`; old closes: report rows). «Sin posición»
+  first, then by pasillo-estante-nivel. Position from `fetchSorting(hub)` (`acoPosDe`: barcode, then exact name; complete =
+  all three parts; `texto` = Sorting Hub's `posActual`). No sorting → error + retry, nothing can be answered.
+- Scan: `processScan` hands off to `acoScan` while the screen is open (scanner, camera, demo panel); own field `#aco-scan`
+  (same 300 ms burst rule, `acoToggleKb`); `focusScan` → `acoFocusScan`. Not in the reception → card «No viene en esta
+  recepción» + its sorting position, nothing stored. «Sin código · buscar por nombre» = sheet over this reception only (metodo
+  `nombre`). The list never answers by tap (rule 2). Typed position: same as sorting → «usa Lo puse aquí» (`acoPosPart` =
+  Sorting Hub's `posPart`); pasillo 1–2 letters (+ 2 digits, B01–B16); estante / nivel numbers.
+- Event `rec_events` tipo **`acomodo`** (through the outbox; latest per sku_key wins, `acoRespuestas`): metodo escaneo | nombre,
+  detalle {uid, resultado confirmado|cambio|sin, codigo, via, pos_sorting, pos_usada, sorting_version, quien = the reception's
+  receptor, sh {evento, posicion} | false, cambia = previous uid}. Every other reader filters on explicit tipos.
+- Feed to Sorting Hub (`acoGuardar` → `shQueue` → `shFlush`, queue `mr_sh_pending`, POST with `on_conflict` +
+  `resolution=ignore-duplicates`; 22xxx/23xxx dropped and logged): `sh_eventos` confirmado | sugerido (`clave` = codeKey of the
+  sorting's barcode, else `n:`+normName) and, for a suggestion, `sh_posiciones` (archivo `{fecha}_{HH-mm}_{hub}_{rand}.json`,
+  actual = pos_sorting, `reemplaza:true` when this reception already suggested one for the product). Only hubs in `SH_HUBS`
+  (the tables' check constraint): test-hub never feeds. Modo prueba keeps both tables in `DEMO.st.tables`.
+- Next (plan §5): position labels `POS-B-4-2` (scan product + scan label). Later: gate before the Retool entry, CH receptions.
 
 ## Comercial view (comercial-plan.md — phase 1 built 2026-11-25)
 - «Comercial» pill top-right of Inicio (`.com-btn`) → `screen-comercial` (`renderComercial`, body `#com-body`, tabs into

@@ -4,8 +4,8 @@ After a reception, the hub puts away what arrived. **Acomodo** is a step in MH R
 product received, and either confirm it went to the position the sorting says, or say where it actually went. Every
 answer reaches the coordinator, who fixes the sorting in Retool.
 
-Status: draft, not scheduled. The work after Zapopan / Condesa / CH Guadalupe (end of this week or next). Items marked
-**[?]** wait on Jose.
+Status: **phase 1 built 2026-12-02** (shell + list + tap flow + Sorting Hub feed, behind `ACOMODO_HUBS=['mh-contry']`);
+not yet tried at the hub. Phase 4 (position labels) next. Implementation notes in CLAUDE.md «Acomodo».
 
 ---
 
@@ -27,7 +27,8 @@ gets a short list of fixes instead of finding out weeks later.
   Pasillo / Estante / Nivel).
 - Every scan / confirmation / suggestion is a row in table **`sh_eventos`** (`tipo` escaneo | confirmado | sugerido;
   `clave` = bcKey or `n:`+normName; `origen`, `device`, `sorting_version`). Suggestions also go to
-  `sorting-hub/posiciones/{fecha}_{HH-mm}_{slug}_{rand}.json`.
+  `sorting-hub/posiciones/{fecha}_{HH-mm}_{slug}_{rand}.json` (since 2026-12: table `sh_posiciones`, one row per
+  suggestion, `archivo` = that same name; the feed writes there).
 - **Coordinator report** inside each hub's screen (Posiciones sugeridas, CSV) and **self-resolution**: a suggestion
   leaves the list when a new sorting upload puts the product at a suggested position (`posiciones-estado/{slug}.json`).
   Actividad (`sh_actividad()`) already counts confirmations and suggestions per hub.
@@ -84,7 +85,7 @@ Scan-first, same scanner input as Recibir (`processScan` debounce, camera, typed
   'nombre'` so the coordinator can tell weak confirmations apart.
 - Inputs: Pasillo uppercase letter(s) (B01–B16 accepted), Estante / Nivel digits. Validation copies Sorting Hub's
   `posNorm` so a suggestion resolves the same way.
-- Each answer can be changed until the reception is 24 h old (latest wins, like marcas).
+- Each answer can be given or changed until 24 h after the close (built: from the `cerrar` ts; latest wins, like marcas).
 
 ### 3.4 Who
 The receptor who received it puts it away (decided 2026-12-01): no extra name step, `quien` = the reception's receptor.
