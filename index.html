@@ -4444,7 +4444,7 @@ let ACO=null; // { info, from, prods, ans:Map, so, soErr, foco:{p, metodo, via, 
 async function openAcomodo(){
   if(!RV || !RV.info) return;
   const I=RV.info;
-  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:'pend', busy:false, cargando:true };
+  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:null, busy:false, cargando:true };
   document.getElementById('aco-title').textContent=`Acomodar · ${I.proveedor||areaName(I.area)}`;
   document.getElementById('aco-card').innerHTML=''; document.getElementById('aco-rows').innerHTML='<div class="muted">Cargando…</div>';
   showScreen('screen-acomodo'); acoRender();
@@ -4497,18 +4497,29 @@ function acoRender(){
   document.getElementById('aco-scan-row').nextElementSibling.style.display=bloqueado?'none':'';
   document.getElementById('aco-card').innerHTML=bloqueado?'':acoCardHtml();
   if(A.cargando){ document.getElementById('aco-tabs').innerHTML=''; return; }
-  const F={ pend:p=>!A.ans.has(p.sku_key), hechos:p=>A.ans.has(p.sku_key), todos:()=>true };
-  document.getElementById('aco-tabs').innerHTML=[['pend','Pendientes'],['hechos','Hechos'],['todos','Todos']]
+  // No list by default (Jose, 2026-12-02): a list of pending products with their positions lets the receptor put things
+  // away by reading it and skip the scan. Pending rows show no position and a tap asks for the scan.
+  const F={ pend:p=>!A.ans.has(p.sku_key), hechos:p=>A.ans.has(p.sku_key) };
+  document.getElementById('aco-tabs').innerHTML=[['pend','Faltan'],['hechos','Hechos']]
     .map(([k,n])=>`<button class="choice ${A.tab===k?'sel':''}" onclick="acoTab('${k}')">${n} · ${A.prods.filter(F[k]).length}</button>`).join('');
+  if(!A.tab){ document.getElementById('aco-rows').innerHTML=total?'':'<div class="empty-hint">No llegó ningún producto: no hay nada que acomodar.</div>'; return; }
   const rows=A.prods.filter(F[A.tab]);
   document.getElementById('aco-rows').innerHTML=rows.map(p=>{ const pos=acoPosDe(p), a=A.ans.get(p.sku_key);
-    return `<div class="aco-row ${a?'hecho':''}">${imgTag(p.barcode, p.producto, 'thumb')}<div style="flex:1;min-width:0">
+    if(!a) return `<div class="aco-row" onclick="acoPideEscaneo(${p.barcode?1:0})">${imgTag(p.barcode, p.producto, 'thumb')}<div style="flex:1;min-width:0">
       <div class="res-name">${nameHtml(p.producto)}</div>
-      <div class="res-sub">${acoQty(p)} · ${pos.completa?`<span class="aco-pos">${escapeHtml(pos.texto)}</span>`:`<b>Sin posición</b>${pos.texto?' ('+escapeHtml(pos.texto)+')':''}`}${p.barcode?'':' · sin código: búscalo por nombre'}</div>
-      ${a?`<div class="res-sub">${acoRespHtml(a)}</div>`:''}</div></div>`; }).join('')
-    || `<div class="empty-hint">${A.tab==='pend'?(total?'Nada pendiente.':'No llegó ningún producto: no hay nada que acomodar.'):'Todavía nada.'}</div>`;
+      <div class="res-sub">${acoQty(p)} · ${p.barcode?'escanea una pieza para ver su lugar':'sin código: búscalo por nombre'}</div></div></div>`;
+    return `<div class="aco-row hecho">${imgTag(p.barcode, p.producto, 'thumb')}<div style="flex:1;min-width:0">
+      <div class="res-name">${nameHtml(p.producto)}</div>
+      <div class="res-sub">${acoQty(p)} · ${pos.completa?`<span class="aco-pos">${escapeHtml(pos.texto)}</span>`:`<b>Sin posición</b>${pos.texto?' ('+escapeHtml(pos.texto)+')':''}`}</div>
+      <div class="res-sub">${acoRespHtml(a)}</div></div></div>`; }).join('')
+    || `<div class="empty-hint">${A.tab==='pend'?'Nada pendiente.':'Todavía nada.'}</div>`;
 }
-function acoTab(t){ ACO.tab=t; acoRender(); }
+function acoTab(t){ ACO.tab=ACO.tab===t?null:t; acoRender(); }
+// A pending row never answers by tap (rule 2) and never shows where it goes: the scan does.
+function acoPideEscaneo(conCodigo){
+  toast(conCodigo?'Escanea una pieza de este producto para ver su lugar':'Sin código: usa «Sin código · buscar por nombre»');
+  acoFocusScan();
+}
 function acoCardHtml(){
   const A=ACO, f=A.foco; if(!f) return '';
   if(f.fuera) return `<div class="pcard noesp"><div class="pcard-name" style="margin-top:8px">${f.producto?nameHtml(f.producto):'Código no reconocido'}</div>

@@ -70,7 +70,11 @@ Either way MH Recibo also writes its own `rec_events` row (`acomodo`), so the re
 - Products with **Recibido > 0** from `lineas_todas` (no solicitados, rejected, No llegó are out: they didn't stay).
 - Each row: photo, name, quantity received (paquetes on pack lines), position from the sorting or **«Sin posición»**.
 - Order: «Sin posición» first (the real gap), then by pasillo so the walk follows the aisles.
-- Tabs: Pendientes (default) / Hechos / Todos. Counter «12 de 24».
+- No list by default (Jose, 2026-12-02): the screen opens on the scan field, the counter «12 de 24» and two closed tabs
+  «Faltan · n» / «Hechos · n». «Faltan» shows photo, name and quantity but **no position**, and a tap only says «Escanea
+  una pieza de este producto para ver su lugar»: a list with positions would let the receptor put things away by reading
+  it and skip the scan, which is the only check that they handled the product. Positions appear only on the scanned card
+  and in «Hechos».
 - **No bulk confirm** (rule 2). Each product needs its own scan.
 
 ### 3.3 Scan one piece

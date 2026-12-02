@@ -310,6 +310,8 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Products = `lineas_todas` with recibido > 0 and not no solicitado (`acoProductos`; old closes: report rows). «Sin posición»
   first, then by pasillo-estante-nivel. Position from `fetchSorting(hub)` (`acoPosDe`: barcode, then exact name; complete =
   all three parts; `texto` = Sorting Hub's `posActual`). No sorting → error + retry, nothing can be answered.
+- No list by default (Jose, 2026-12-02): tabs «Faltan» / «Hechos» start closed (`ACO.tab=null`, tapping the open one closes it).
+  «Faltan» rows show no position and a tap only asks for the scan (`acoPideEscaneo`): the scan is the safety net.
 - Scan: `processScan` hands off to `acoScan` while the screen is open (scanner, camera, demo panel); own field `#aco-scan`
   (same 300 ms burst rule, `acoToggleKb`); `focusScan` → `acoFocusScan`. Not in the reception → card «No viene en esta
   recepción» + its sorting position, nothing stored. «Sin código · buscar por nombre» = sheet over this reception only (metodo
