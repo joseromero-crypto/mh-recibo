@@ -4417,10 +4417,13 @@ function acoBoxHtml(I){
   if(!B) return '';
   if(B.err) return `<div class="note">Acomodo: sin conexión para leer el avance.</div>`;
   if(!B.total) return '';
-  const fin=B.hechos>=B.total, puede=!rvSoloVer() && RV && RV.from!=='admin' && acoVigente(I);
+  const vista=rvSoloVer() || !RV || RV.from==='admin', vig=acoVigente(I), fin=B.hechos>=B.total, puede=!vista && vig;
+  // Say why there is no button (Jose, 2026-12-02: the box showed «0 de 15» from Admin with no way in)
+  const porque=puede||fin?'':!vig?`<div class="note" style="margin-top:8px">Pasaron más de ${ACO_HORAS} horas desde el cierre: ya no se puede acomodar.</div>`
+    :`<div class="note" style="margin-top:8px">Desde aquí solo se ve el avance. El receptor lo hace en Inicio → Proveedor directo → ${escapeHtml(hubName(I.hub))} → Recepciones de proveedor cerradas.</div>`;
   return `<div class="info-card"><div style="font-size:17px;font-weight:800;margin-bottom:2px">Acomodar lo recibido · ${B.hechos} de ${B.total}</div>
     <div class="muted" style="margin-bottom:${puede?10:0}px">${fin?'Todo lo recibido tiene su lugar confirmado o sugerido.':'Escanea una pieza de cada producto al acomodarlo y confirma su lugar en el sorting.'}</div>
-    ${puede?`<button class="btn ${fin?'btn-secondary':'btn-primary'} btn-block" onclick="openAcomodo()">${fin?'Ver el acomodo':B.hechos?'Seguir acomodando':'Empezar a acomodar'}</button>`:''}</div>`;
+    ${puede?`<button class="btn ${fin?'btn-secondary':'btn-primary'} btn-block" onclick="openAcomodo()">${fin?'Ver el acomodo':B.hechos?'Seguir acomodando':'Empezar a acomodar'}</button>`:porque}</div>`;
 }
 async function acoBoxLoad(I){
   const sid=I.session_id, total=acoProductos(I, RV&&RV.rows).length;
