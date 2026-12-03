@@ -374,7 +374,6 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .cal-bar.pd.ok{background:var(--c-teal);color:var(--c-ink);border-color:var(--c-teal)}
 .cal-bar.pd.mal{background:var(--c-danger);color:var(--c-white);border-color:var(--c-danger)}
 .cal-bar.aco{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
-.cal-bar.aco-p{text-decoration:underline dotted;text-decoration-thickness:2px;text-underline-offset:2px}
 .cal-bar.pd.esp{background:var(--c-pend);color:var(--c-ink);border-color:var(--c-pend)}
 .hub-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .hub-btns button{min-height:36px;padding:0 14px;border-radius:var(--r-pill);border:1.5px solid var(--c-line);background:var(--c-white);color:var(--c-ink);font-size:13px;font-weight:600;cursor:pointer}
@@ -6117,7 +6116,7 @@ async function admCalendario(el, m='admin'){
         const c0=daysBetween(w,s)+1, span=daysBetween(s,e)+1;
         const nm=(a.id==='pd'?areaName(r.area):a.name)+(r.ent&&r.ent.manual?' *':'');
         const tip=`${nm} · ${r.cerrada?'cerrada':'abierta'}${r.ent?' · '+ENT_TXT[r.ent.estado].toLowerCase()+(r.ent.manual?' (marcada a mano)':''):''}${r.aco?' · '+acoTxt(r.aco):''} · ${fechaLarga(r.desde)}${r.hasta!==r.desde?' – '+fechaLarga(r.hasta):''}`;
-        h+=`<button class="cal-bar ${a.id}${r.cerrada?'':' open'}${r.aco&&r.aco.hechos?(r.aco.hechos>=r.aco.total?' aco':' aco-p'):''}${r.ent&&ENT_CLS[r.ent.estado]?' '+ENT_CLS[r.ent.estado]:''}${s===r.desde?' s':''}${e===r.hasta?' e':''}" style="grid-row:${row+l};grid-column:${c0} / span ${span}" title="${escapeHtml(tip)}" onclick="admCalVer(${idx},'${m}')" aria-label="${escapeHtml(tip)}">${span>1||a.id==='pd'?escapeHtml(nm):''}</button>`;
+        h+=`<button class="cal-bar ${a.id}${r.cerrada?'':' open'}${r.aco&&r.aco.hechos>=r.aco.total?' aco':''}${r.ent&&ENT_CLS[r.ent.estado]?' '+ENT_CLS[r.ent.estado]:''}${s===r.desde?' s':''}${e===r.hasta?' e':''}" style="grid-row:${row+l};grid-column:${c0} / span ${span}" title="${escapeHtml(tip)}" onclick="admCalVer(${idx},'${m}')" aria-label="${escapeHtml(tip)}">${span>1||a.id==='pd'?escapeHtml(nm):''}</button>`;
       });
       row+=Math.max(1,lanes.length);
     });
@@ -6125,7 +6124,7 @@ async function admCalendario(el, m='admin'){
   }
   const conPd=grupos.some(a=>a.id==='pd') && !ENT.sinTabla;
   h+=`<div class="cal-legend">${grupos.map(a=>`<span><i class="cal-sw ${a.id}"></i>${a.name}: ${cubre[a.id].size} de ${diasMes} días</span>`).join('')}<span><i class="cal-sw open"></i>abierta / sin cerrar</span></div>
-    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>por dar entrada</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.aco)?'<span><u>subrayado</u> = acomodado · <u style="text-decoration-style:dotted">punteado</u> = a medias</span>':''}${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
+    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>por dar entrada</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.aco)?'<span><u>subrayado</u> = acomodado</span>':''}${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
     <div class="muted" style="font-size:12px;margin:-4px 0 8px">Solo proveedores desde el ${fechaLarga(ENT_DESDE)}: CH no está en «Resumen». ${escapeHtml(entRevisado())}</div>`:''}
     <div id="cal-detalle"><div class="muted" style="font-size:13px">Toca una barra para ver la recepción.</div></div>
     <div id="ent-manana"></div>`;

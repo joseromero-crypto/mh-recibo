@@ -332,7 +332,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   (the tables' check constraint): test-hub never feeds. Modo prueba keeps both tables in `DEMO.st.tables`.
 - Calendario, Admin and Comercial (2026-12-03, Jose): one extra query per month (`tipo=eq.acomodo`, latest per sku_key) →
   `r.aco = acoResumen(cerrar, answers)` {total, hechos, confirmado, cambio, sin} (null = not an acomodo reception and nothing
-  answered). Bar label underlined = acomodada (`.cal-bar.aco`), dotted = a medias (`.aco-p`), tooltip + legend say it; the bar
+  answered). Bar label underlined only when every product was put away (`.cal-bar.aco`; half done = no mark, Jose), tooltip + legend say it; the bar
   detail adds «Acomodo: completo, n productos · x en su lugar · y lugares sugeridos» (`acoTxt`). Query failure → no marker.
 - Next (plan §5): position labels `POS-B-4-2` (scan product + scan label). Later: gate before the Retool entry, CH receptions.
 
