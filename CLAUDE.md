@@ -515,7 +515,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   must be Slack @usernames: a pasted "@Alberto Mendoza" mentions @alberto and leaves "Mendoza" as text.
 - Admin → Calendario (view only): one hub, one month; each reception is a bar from session `fecha` to the Monterrey date
   of its `cerrar` (teal Abarrotes, ink Carnes; dashed = sin cerrar, reaching today only for that área's newest session;
-  `borrar` sessions hidden). Legend counts the days of the month each área had a reception. An open bar (Admin only, not Comercial) has
+  `borrar` sessions hidden). An open bar's detail (Admin and Comercial) shows «Avance: n de m productos escaneados · último …» (`admCalAvance`) and one «Entrega parcial n» button per `parcial` (`r.partes` → `openRecepcion`). Legend counts the days of the month each área had a reception. An open bar (Admin only, not Comercial) has
   «Borrar recepción» (`admCalBorrar`, 2026-11-26, misclicked receptions left open for days): same as Inicio's Borrar envío
   (typed «borrar», admin `borrar` event with `desde:'calendario'`, the session's latest envío .json/.csv deleted), never a
   close. `findActiveEnvio` hides a file only when a `borrar` deleted a file named ≥ it (by name, not time), so deleting an
