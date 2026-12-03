@@ -137,7 +137,10 @@ A tap can be given without looking. A label on every position makes the answer p
 - Products received vs answered (coverage), by resultado.
 - «Sin posición» and «cambio» per reception → suggestions resolved by the next sorting uploads (Sorting Hub's
   «actualizadas»).
-- Median time per product (scan → answer), to see what acomodo costs the hub.
+- Median time per product (scan → answer), to see what acomodo costs the hub. Stored from 2026-12-03 on each `acomodo`
+  event: `abierto_ts` (screen opened), `escaneo_ts` (piece scanned), `seg` (scan → answer). The first test (Qualtia, Contry,
+  2026-12-03, before this) only has answer times: 22 products in 20 min, median 39 s between answers, 4 suggestions (82 %
+  of positions right), started 3 h 27 min after the close.
 
 ## 8. Phases
 1. **Shell + list + tap flow** (§3, §4) behind the hub/PD switch, Modo prueba planted case.

@@ -4467,7 +4467,7 @@ let ACO=null; // { info, from, prods, ans:Map, so, soErr, foco:{p, metodo, via, 
 async function openAcomodo(){
   if(!RV || !RV.info) return;
   const I=RV.info;
-  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:null, busy:false, cargando:true };
+  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:null, busy:false, cargando:true, abierto:serverNow().toISOString() };
   document.getElementById('aco-title').textContent=`Acomodar · ${I.proveedor||areaName(I.area)}`;
   document.getElementById('aco-card').innerHTML=''; document.getElementById('aco-rows').innerHTML='<div class="muted">Cargando…</div>';
   showScreen('screen-acomodo'); acoRender();
@@ -4620,7 +4620,7 @@ function acoScan(raw, metodo){
     return p; };
   let p=buscar(code); if(!p){ const g=extractEmbeddedGTIN(code.replace(/\D/g,'')); if(g) p=buscar(g); }
   const via=metodo==='camara'?'camara':metodo==='teclado'?'teclado':'scanner';
-  if(p){ vibrate(true); A.foco={ p, metodo:'escaneo', via, codigo:code }; A.form=A.editar=false; acoRender(); acoFocusScan(); return; }
+  if(p){ vibrate(true); A.foco={ p, metodo:'escaneo', via, codigo:code, t:serverNow().toISOString() }; A.form=A.editar=false; acoRender(); acoFocusScan(); return; }
   vibrate(false);
   const k=codeKey(code), it=A.so && A.so.bc.get(k), n=it?it[0]:imgName(pickEntry(k, city));
   const pos=it?[it[2],it[3],it[4]].map(v=>String(v||'').trim()).filter(Boolean).join('-'):'';
@@ -4648,7 +4648,7 @@ function acoBuscarPinta(q){
 function acoPick(i){
   const p=_acoHits[i]; if(!p) return;
   closeSheet();
-  ACO.foco={ p, metodo:'nombre', via:'nombre', codigo:'' }; ACO.form=ACO.editar=false; acoRender(); acoFocusScan();
+  ACO.foco={ p, metodo:'nombre', via:'nombre', codigo:'', t:serverNow().toISOString() }; ACO.form=ACO.editar=false; acoRender(); acoFocusScan();
 }
 
 /* ── Answers ── */
@@ -4686,7 +4686,9 @@ function acoGuardar(resultado, P){
   const ev={ session_id:I.session_id, hub:I.hub, area:I.area, fecha:I.fecha, tipo:'acomodo', sku_key:p.sku_key, producto:p.producto, cantidad:null,
     metodo:f.metodo, receptor:I.receptor, device_id:DEVICE_ID, ts:now.toISOString(),
     detalle:{ uid:newUid(), resultado, codigo:f.codigo||p.barcode||'', via:f.via, pos_sorting:pos.texto||null, pos_usada:usada,
-      sorting_version:A.so && A.so.updatedAt || null, quien:I.receptor, sh:feed?sh:false, cambia:prev?prev.detalle.uid:undefined } };
+      sorting_version:A.so && A.so.updatedAt || null, quien:I.receptor, sh:feed?sh:false, cambia:prev?prev.detalle.uid:undefined,
+      // Timing (Jose, 2026-12-03): when the screen opened, when this piece was scanned, seconds scan → answer
+      abierto_ts:A.abierto, escaneo_ts:f.t||null, seg:f.t?Math.max(0,Math.round((now.getTime()-Date.parse(f.t))/1000)):null } };
   OUTBOX.push(ev); saveOutbox(); flushOutbox();
   A.ans.set(p.sku_key, ev); A.form=A.editar=false;
   if(ACOB && ACOB.sid===I.session_id) ACOB.hechos=A.prods.filter(x=>A.ans.has(x.sku_key)).length;

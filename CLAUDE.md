@@ -322,7 +322,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   Sorting Hub's `posPart`); pasillo 1–2 letters (+ 2 digits, B01–B16); estante / nivel numbers.
 - Event `rec_events` tipo **`acomodo`** (through the outbox; latest per sku_key wins, `acoRespuestas`): metodo escaneo | nombre,
   detalle {uid, resultado confirmado|cambio|sin, codigo, via, pos_sorting, pos_usada, sorting_version, quien = the reception's
-  receptor, sh {evento, posicion} | false, cambia = previous uid}. Every other reader filters on explicit tipos.
+  receptor, sh {evento, posicion} | false, cambia = previous uid, abierto_ts = when the Acomodo screen opened (`ACO.abierto`),
+  escaneo_ts = when this piece was scanned or picked (`foco.t`), seg = seconds scan → answer; Jose 2026-12-03, Qualtia test}.
+  Every other reader filters on explicit tipos.
 - Feed to Sorting Hub (`acoGuardar` → `shQueue` → `shFlush`, queue `mr_sh_pending`, POST with `on_conflict` +
   `resolution=ignore-duplicates`; 22xxx/23xxx dropped and logged): `sh_eventos` confirmado | sugerido (`clave` = codeKey of the
   sorting's barcode, else `n:`+normName) and, for a suggestion, `sh_posiciones` (archivo `{fecha}_{HH-mm}_{hub}_{rand}.json`,
