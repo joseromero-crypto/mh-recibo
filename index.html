@@ -6044,7 +6044,7 @@ async function admCalendario(el, m='admin'){
   const by=new Map();
   for(const e of evs){
     let r=by.get(e.session_id);
-    if(!r){ r={ session_id:e.session_id, hub:st.hub, area:e.area, fecha:e.fecha, receptores:new Set(), cerrada:null, borrada:false, parciales:0 }; by.set(e.session_id, r); }
+    if(!r){ r={ session_id:e.session_id, hub:st.hub, area:e.area, fecha:e.fecha, receptores:new Set(), cerrada:null, borrada:false, parciales:0, partes:[] }; by.set(e.session_id, r); }
     if(e.fecha<r.fecha) r.fecha=e.fecha;
     if(e.receptor && e.receptor!=='Admin') r.receptores.add(e.receptor);
     const d=e.detalle||{};
@@ -6052,7 +6052,8 @@ async function admCalendario(el, m='admin'){
     if(e.tipo==='cerrar') r.cerrada=Object.assign({ ts:e.ts, fecha:e.fecha, hub:e.hub||st.hub, area:e.area, receptor:e.receptor, session_id:e.session_id }, d);
     if(e.tipo==='admin' && d.accion==='reabrir') r.cerrada=null;   // events come in id order: latest wins
     if(e.tipo==='admin' && d.accion==='borrar') r.borrada=true;
-    if(e.tipo==='parcial') r.parciales++;
+    if(e.tipo==='parcial'){ r.parciales++; r.partes.push(Object.assign({ ts:e.ts, fecha:e.fecha, hub:st.hub, area:e.area, receptor:e.receptor, session_id:e.session_id, parcial:true }, d)); }
+    if(e.tipo==='abrir' && d.lineas) r.lineas=d.lineas;
     if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.envio) r.envio=d.envio; // latest snapshot: «Cerrar recepción» opens it
   }
   try{ await entLoad(); }catch(_){ ENT.sinTabla=true; } // entradas en el sistema: never blocks the calendar
@@ -6113,8 +6114,21 @@ function admCalVer(i, m='admin'){
   vEl(m).querySelector('#cal-detalle').innerHTML=`<div class="adm-row"><b>${escapeHtml(hubName(r.hub))} · ${areaName(r.area)}</b> — ${c?`<span class="tag green">✓ cerrada ${fechaLarga(r.hasta)}, ${localHM(new Date(c.ts))}</span>`:`<span class="tag orange">sin cerrar</span>`}${r.parciales?` <span class="tag orange">${r.parciales} entrega${r.parciales===1?'':'s'} parcial${r.parciales===1?'':'es'}</span>`:''}
     <div class="muted" style="font-size:12px">${isPdArea(r.area)?'Proveedor directo · entrega del':'Envío del'} ${fechaLarga(r.desde)} · ${escapeHtml([...r.receptores].join(', ')||'—')}${c?` · ${c.lineas||0} productos · ${c.diferencias||0} con diferencia`:''}</div>
     ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
-    ${c?`<div class="btns"><button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button></div>`
-      :m==='admin'?`<div class="btns"><button class="btn btn-danger" id="cal-borrar" onclick="admCalBorrar(${i})">Borrar recepción</button></div>`:''}</div>`;
+    ${c?'':`<div class="muted" style="font-size:12px;margin-top:4px" id="cal-avance">Cargando avance…</div>`}
+    ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
+    ${!c&&m==='admin'?`<div class="btns"><button class="btn btn-danger" id="cal-borrar" onclick="admCalBorrar(${i})">Borrar recepción</button></div>`:''}</div>`;
+  if(!c) admCalAvance(r, m);
+}
+/* Open reception: how far the count went (products scanned of the envío, last scan). Blind count doesn't apply here:
+   Admin and Comercial only. A wrong/old click (another bar opened meanwhile) is ignored. */
+async function admCalAvance(r, m){
+  let evs; try{ evs=await pgSelectAll('rec_events', `session_id=eq.${encodeURIComponent(r.session_id)}&tipo=eq.scan&select=sku_key,ts&order=id.asc`); }catch(_){ evs=null; }
+  const el=vEl(m).querySelector('#cal-avance'); if(!el || _admCal.indexOf(r)<0) return;
+  if(!evs){ el.textContent='Sin conexión: no se pudo leer el avance.'; return; }
+  if(!evs.length){ el.textContent='Sin escaneos todavía.'; return; }
+  const prods=new Set(evs.map(e=>e.sku_key).filter(Boolean)).size, last=new Date(evs[evs.length-1].ts);
+  el.innerHTML=`Avance: <b>${prods}${r.lineas?' de '+r.lineas:''} productos</b> escaneados (${evs.length} escaneos) · último ${escapeHtml(fechaLarga(localDateStr(last)))}, ${localHM(last)}`
+    +(r.partes.length?` · ${r.partes.length===1?'la entrega parcial':'las entregas parciales'} abajo`:'');
 }
 /* Admin deletes an open reception started by mistake (Jose, 2026-11-26: misclicks left open for days). Same as Inicio's
    «Borrar este envío»: typed "borrar" confirms, an admin 'borrar' event ends it (events stay, append-only; every reader
