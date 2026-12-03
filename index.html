@@ -373,6 +373,8 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .cal-sw.pd{background:var(--c-teal-light)}
 .cal-bar.pd.ok{background:var(--c-teal);color:var(--c-ink);border-color:var(--c-teal)}
 .cal-bar.pd.mal{background:var(--c-danger);color:var(--c-white);border-color:var(--c-danger)}
+.cal-bar.aco{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
+.cal-bar.aco-p{text-decoration:underline dotted;text-decoration-thickness:2px;text-underline-offset:2px}
 .cal-bar.pd.esp{background:var(--c-pend);color:var(--c-ink);border-color:var(--c-pend)}
 .hub-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .hub-btns button{min-height:36px;padding:0 14px;border-radius:var(--r-pill);border:1.5px solid var(--c-line);background:var(--c-white);color:var(--c-ink);font-size:13px;font-weight:600;cursor:pointer}
@@ -4432,6 +4434,21 @@ async function acoRespuestas(sid){
 
 /* ── Box in the closed view (and the count in the Recepciones list) ── */
 let ACOB=null; // { sid, total, hechos, err }
+// Calendar (Admin / Comercial): acomodo of a closed supplier reception. null = not an acomodo reception and nothing answered.
+function acoResumen(I, m){
+  const ps=acoProductos(I); if(!ps.length) return null;
+  const hechos=ps.filter(p=>m && m.has(p.sku_key));
+  if(!hechos.length && !acoActivo(I)) return null;
+  const res=x=>hechos.filter(p=>((m.get(p.sku_key).detalle||{}).resultado)===x).length;
+  return { total:ps.length, hechos:hechos.length, confirmado:res('confirmado'), cambio:res('cambio'), sin:res('sin') };
+}
+function acoTxt(a, largo){
+  const base=a.hechos>=a.total?`acomodada (${a.total} productos)`:a.hechos?`acomodo ${a.hechos} de ${a.total}`:'sin acomodar';
+  if(!largo) return base;
+  const sug=a.cambio+a.sin;
+  return `<b>Acomodo:</b> ${a.hechos>=a.total?`completo, ${a.total} productos`:a.hechos?`${a.hechos} de ${a.total} productos`:`sin acomodar (${a.total} productos)`}`
+    +(a.hechos?` · ${a.confirmado} en su lugar${sug?` · ${sug} ${sug===1?'lugar sugerido':'lugares sugeridos'} al coordinador`:''}`:'');
+}
 function acoBoxHtml(I){
   const B=ACOB && ACOB.sid===I.session_id ? ACOB : null;
   if(!B) return '';
@@ -6059,6 +6076,9 @@ async function admCalendario(el, m='admin'){
     if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.envio) r.envio=d.envio; // latest snapshot: «Cerrar recepción» opens it
   }
   try{ await entLoad(); }catch(_){ ENT.sinTabla=true; } // entradas en el sistema: never blocks the calendar
+  // Acomodo (Jose, 2026-12-03): how much of each supplier reception was put away; latest answer per product wins
+  let acoEvs=[]; try{ acoEvs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(st.hub)}&tipo=eq.acomodo&fecha=gte.${ymdAdd(gridIni,-14)}&fecha=lte.${gridFin}&select=session_id,sku_key,detalle&order=id.asc`); }catch(_){ acoEvs=null; }
+  const acoBy=new Map(); for(const e of acoEvs||[]){ if(!acoBy.has(e.session_id)) acoBy.set(e.session_id, new Map()); acoBy.get(e.session_id).set(e.sku_key, e); }
   // Proveedor directo: one group for every supplier área (teal-light bars labelled with the supplier)
   const GRUPOS=AREAS.concat([{ id:'pd', name:'Proveedores' }]), grp=r=>isPdArea(r.area)?'pd':r.area, gi=r=>GRUPOS.findIndex(x=>x.id===grp(r));
   const ses=[...by.values()].filter(r=>!r.borrada && gi(r)>=0);
@@ -6068,6 +6088,7 @@ async function admCalendario(el, m='admin'){
     r.hasta=r.cerrada ? localDateStr(new Date(r.cerrada.ts)) : (newest[r.area]===r.session_id ? today : r.fecha);
     if(r.hasta<r.desde) r.hasta=r.desde;
     r.ent=r.cerrada && isPdArea(r.area) && !ENT.sinTabla ? entDe(r.cerrada) : null;
+    r.aco=acoEvs && r.cerrada ? acoResumen(r.cerrada, acoBy.get(r.session_id)) : null;
   });
   ses.sort((a,b)=>gi(a)-gi(b) || a.desde.localeCompare(b.desde));
   _admCal=ses;
@@ -6095,8 +6116,8 @@ async function admCalendario(el, m='admin'){
         let l=lanes.findIndex(end=>end<s); if(l<0){ l=lanes.length; lanes.push(e); } else lanes[l]=e;
         const c0=daysBetween(w,s)+1, span=daysBetween(s,e)+1;
         const nm=(a.id==='pd'?areaName(r.area):a.name)+(r.ent&&r.ent.manual?' *':'');
-        const tip=`${nm} · ${r.cerrada?'cerrada':'abierta'}${r.ent?' · '+ENT_TXT[r.ent.estado].toLowerCase()+(r.ent.manual?' (marcada a mano)':''):''} · ${fechaLarga(r.desde)}${r.hasta!==r.desde?' – '+fechaLarga(r.hasta):''}`;
-        h+=`<button class="cal-bar ${a.id}${r.cerrada?'':' open'}${r.ent&&ENT_CLS[r.ent.estado]?' '+ENT_CLS[r.ent.estado]:''}${s===r.desde?' s':''}${e===r.hasta?' e':''}" style="grid-row:${row+l};grid-column:${c0} / span ${span}" title="${escapeHtml(tip)}" onclick="admCalVer(${idx},'${m}')" aria-label="${escapeHtml(tip)}">${span>1||a.id==='pd'?escapeHtml(nm):''}</button>`;
+        const tip=`${nm} · ${r.cerrada?'cerrada':'abierta'}${r.ent?' · '+ENT_TXT[r.ent.estado].toLowerCase()+(r.ent.manual?' (marcada a mano)':''):''}${r.aco?' · '+acoTxt(r.aco):''} · ${fechaLarga(r.desde)}${r.hasta!==r.desde?' – '+fechaLarga(r.hasta):''}`;
+        h+=`<button class="cal-bar ${a.id}${r.cerrada?'':' open'}${r.aco&&r.aco.hechos?(r.aco.hechos>=r.aco.total?' aco':' aco-p'):''}${r.ent&&ENT_CLS[r.ent.estado]?' '+ENT_CLS[r.ent.estado]:''}${s===r.desde?' s':''}${e===r.hasta?' e':''}" style="grid-row:${row+l};grid-column:${c0} / span ${span}" title="${escapeHtml(tip)}" onclick="admCalVer(${idx},'${m}')" aria-label="${escapeHtml(tip)}">${span>1||a.id==='pd'?escapeHtml(nm):''}</button>`;
       });
       row+=Math.max(1,lanes.length);
     });
@@ -6104,7 +6125,7 @@ async function admCalendario(el, m='admin'){
   }
   const conPd=grupos.some(a=>a.id==='pd') && !ENT.sinTabla;
   h+=`<div class="cal-legend">${grupos.map(a=>`<span><i class="cal-sw ${a.id}"></i>${a.name}: ${cubre[a.id].size} de ${diasMes} días</span>`).join('')}<span><i class="cal-sw open"></i>abierta / sin cerrar</span></div>
-    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>por dar entrada</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
+    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>por dar entrada</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.aco)?'<span><u>subrayado</u> = acomodado · <u style="text-decoration-style:dotted">punteado</u> = a medias</span>':''}${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
     <div class="muted" style="font-size:12px;margin:-4px 0 8px">Solo proveedores desde el ${fechaLarga(ENT_DESDE)}: CH no está en «Resumen». ${escapeHtml(entRevisado())}</div>`:''}
     <div id="cal-detalle"><div class="muted" style="font-size:13px">Toca una barra para ver la recepción.</div></div>
     <div id="ent-manana"></div>`;
@@ -6115,6 +6136,7 @@ function admCalVer(i, m='admin'){
   const r=_admCal[i], c=r.cerrada;
   vEl(m).querySelector('#cal-detalle').innerHTML=`<div class="adm-row"><b>${escapeHtml(hubName(r.hub))} · ${areaName(r.area)}</b> — ${c?`<span class="tag green">✓ cerrada ${fechaLarga(r.hasta)}, ${localHM(new Date(c.ts))}</span>`:`<span class="tag orange">sin cerrar</span>`}${r.parciales?` <span class="tag orange">${r.parciales} entrega${r.parciales===1?'':'s'} parcial${r.parciales===1?'':'es'}</span>`:''}
     <div class="muted" style="font-size:12px">${isPdArea(r.area)?'Proveedor directo · entrega del':'Envío del'} ${fechaLarga(r.desde)} · ${escapeHtml([...r.receptores].join(', ')||'—')}${c?` · ${c.lineas||0} productos · ${c.diferencias||0} con diferencia`:''}</div>
+    ${r.aco?`<div style="font-size:13px;margin-top:6px">${acoTxt(r.aco, true)}</div>`:''}
     ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
     ${c?'':`<div class="muted" style="font-size:12px;margin-top:4px" id="cal-avance">Cargando avance…</div>`}
     ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
