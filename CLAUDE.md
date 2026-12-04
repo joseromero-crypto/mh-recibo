@@ -123,10 +123,8 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   = `area=like.pd-*`). `openRecepcion` spots a PD report by its `Pedido` column (`RV.pd`): rows carry exc/rech/motivo/falt/fac/
   pns; `pdRecepcionHead`; `rvDistinto` for PD = Recibido ≠ Pedido (Recibido is what's registered and invoiced); No
   solicitado lines sit in their own section, never ticked. Default order = the OC's; no pasillo.
-- Slack (`pdSlackMensaje`): «{Hub} · {Proveedor} · entrega {fecha}», the §4 line per product with a difference, then
-  «Comercial @x · Compras @y» from `config/slack.json` `personas` (`personaTag`, `sameName`; else the plain name). Old
-  closes read the names from the envío snapshot. Admin → Slack edits `personas` as «Nombre = @usuario» lines and
-  saves `{tags, personas}` together.
+- Slack: **none for supplier receptions (Jose, 2026-12-04: Slack only for CH Guadalupe).** `pdSlackMensaje`, `personaTag` and
+  Admin → Slack «Proveedor directo: comercial y compras» were removed; saving Admin → Slack writes `{tags, hubs}`.
 - Calendario: group «Proveedores» after Abarrotes/Carnes (`.cal-bar.pd` teal-light, dashed white when open), label = supplier
   even on one-day bars; shown only when the month has one. Admin → Recepciones names pd sessions «Proveedor {name}».
 - Alerts (`alertas/apps-script.gs`): no schedule for suppliers; from 21:00, for every hub with an active alert row, an open
@@ -192,8 +190,8 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   yet → rejections only + a note; a review saved later updates the button (`fdrBtn`, counts products). SKU Proveedor = the OC line's `sku_marca` read from
   the envío snapshot (`info.envio`); folio from the report's «Folio factura». Letterhead `FDR_EMPRESA` + `FDR_LOGO` (inline
   PNG taken from the form), 15 rows minimum like the paper, signatures Calii (receptores printed) / Proveedor. Opens by itself
-  after `pdCerrar` (`openRecepcion(…, {fdr:true})`) when something goes back; «Formato de devolución · n» next to
-  «Mensaje para Slack» (always shown, off when nothing goes back) reprints it. Overlay `#fdr`; «Imprimir» adds `body.fdr-print` so `@media print` shows only the sheet.
+  after `pdCerrar` (`openRecepcion(…, {fdr:true})`) when something goes back; «Formato de devolución · n» above
+  «Descargar CSV» (always shown, off when nothing goes back) reprints it. Overlay `#fdr`; «Imprimir» adds `body.fdr-print` so `@media print` shows only the sheet.
 
 ## Factura del proveedor (facturaProveedor-plan.md — built 2026-11-17)
 - Flags per supplier reception what the invoice charges that we shouldn't pay (we pay only what was ordered AND received,

@@ -4140,34 +4140,12 @@ function origenTexto(o){ return o ? [ORIGEN[o.cat], o.nota].filter(Boolean).join
 // People tagged at the start of paragraph 2: recibo/config/slack.json { tags:[…] }, edited in Admin → Slack. Use the Slack
 // @username (or a first name that's unique in Slack): a pasted "@Alberto Mendoza" tagged @alberto and left "Mendoza" as text.
 const SLACK_TAGS_DEFAULT=['@alberto']; // the hub coordinator and Jose are added by hand by the aux
-let SLACK_TAGS=null, SLACK_PERSONAS={}, SLACK_HUBS={}; // hubs: { slug: '@usuario' } — «Copiar mensaje para el hub» (Calendario, entradas) // personas: { "<nombre como viene en la hoja>": "@usuario" } — Comercial / Comprador (proveedor directo)
+let SLACK_TAGS=null, SLACK_HUBS={}; // hubs: { slug: '@usuario' } — «Copiar mensaje para el hub» (Calendario, entradas)
 async function loadSlackTags(){
   try{ const j=JSON.parse(await sbFetch('config/slack.json')); SLACK_TAGS=Array.isArray(j.tags)?j.tags:SLACK_TAGS_DEFAULT;
-    SLACK_PERSONAS=j.personas&&typeof j.personas==='object'?j.personas:{}; SLACK_HUBS=j.hubs&&typeof j.hubs==='object'?j.hubs:{}; }
+    SLACK_HUBS=j.hubs&&typeof j.hubs==='object'?j.hubs:{}; }
   catch(_){ if(!SLACK_TAGS) SLACK_TAGS=SLACK_TAGS_DEFAULT; }
   return SLACK_TAGS;
-}
-function personaTag(nombre){ const k=Object.keys(SLACK_PERSONAS).find(x=>sameName(x, nombre)); return k?SLACK_PERSONAS[k]:''; }
-// Proveedor directo (proveedorDirecto-plan §4, §6.4): header, one §4 line per product with a difference, then the
-// supplier's Comercial and Comprador (their Slack tag from Admin → Slack, else the plain name). Names only, never phones.
-function pdSlackMensaje(info, rvRows, orden){
-  const u=r=>r.kgpz==='Kg'?' kg':'', q=(v,r)=>r.pack?pkPlano(v,r):fmtQty(v,r.kgpz)+u(r);
-  const difs=rvRows.filter(r=>r.pns || !/^Completo/.test(r.estado));
-  const quien=(info.receptores||[info.receptor]).filter(Boolean).join(', ');
-  const out=[`*${hubName(info.hub)} · ${info.proveedor||areaName(info.area)} · entrega ${fechaLarga(info.fecha)}*${info.num_oc&&info.num_oc.length?' · OC '+info.num_oc.join(', '):''}: ${difs.length?`${difs.length} producto(s) con diferencia`:'llegó completo'}${quien?' · recibió '+quien:''}`];
-  for(const r of difs){
-    if(r.pns){ out.push(`• ${r.producto} — No solicitado${r.exc?` · Excedente ${q(r.exc,r)}`:''} (devuelto) · Facturar 0`); continue; }
-    const p=[`Pedido ${q(r.env,r)}`, `Recibido ${q(r.rec,r)}`];
-    if(r.exc>0) p.push(`Excedente ${q(r.exc,r)} (devuelto)`); else if(r.excFlag) p.push('Llegó excedente (rechazado)');
-    if(r.rech>0) p.push(`Rechazadas ${q(r.rech,r)} (${r.motivo})`);
-    if(r.falt>0) p.push(`Faltan ${q(r.falt,r)}`);
-    p.push(`Facturar ${q(r.fac,r)}`);
-    out.push(`• ${r.producto} — ${p.join(' · ')}`);
-  }
-  const c=orden&&orden.comercial, b=orden&&orden.comprador, t=n=>personaTag(n)||n;
-  const quienes=[c?`Comercial ${t(c)}`:'', b && !sameName(b, c||'')?`Compras ${t(b)}`:''].filter(Boolean);
-  if(quienes.length && difs.length) out.push('', quienes.join(' · '));
-  return out.join('\n');
 }
 const SLACK_CAUSAS=[ // [key, categories, tag on the item line, how paragraph 2 names it, the weakness it points to]
   ['conteo', ['sobrante_armado'], 'conteo al armar', 'conteo al armar', 'no se cuentan bien las piezas al armar'],
@@ -4225,15 +4203,9 @@ function slackMensaje(info, rvRows, tags){
   return out.join('\n');
 }
 async function openSlackMensaje(){
-  let txt;
-  if(RV.pd){
-    await loadSlackTags();
-    let orden={ comercial:RV.info.comercial, comprador:RV.info.comprador };
-    // closes before 2026-11-13 don't carry the names: read them from the order snapshot
-    if(!orden.comercial && !orden.comprador && RV.info.envio){ try{ orden=JSON.parse(await sbFetch(RV.info.envio)).orden||orden; }catch(_){} }
-    txt=pdSlackMensaje(RV.info, RV.rows, orden);
-  } else txt=slackMensaje(RV.info, RV.rows, await loadSlackTags());
-  openSheet('Mensaje para Slack', `<div class="muted" style="margin-bottom:10px">${RV.pd?'Cópialo y pégalo en el canal de abastecimiento del hub, con el comercial y compras del proveedor.':'Cópialo y pégalo en el canal de abastecimiento del hub. Las conclusiones las calcula el sistema con lo armado, lo enviado y lo recibido.'}</div>
+  if(RV.pd) return; // Slack only for CH Guadalupe (Jose, 2026-12-04)
+  const txt=slackMensaje(RV.info, RV.rows, await loadSlackTags());
+  openSheet('Mensaje para Slack', `<div class="muted" style="margin-bottom:10px">Cópialo y pégalo en el canal de abastecimiento del hub. Las conclusiones las calcula el sistema con lo armado, lo enviado y lo recibido.</div>
     <pre class="slack-pre" id="slack-txt">${escapeHtml(txt)}</pre>
     <button class="btn btn-primary btn-block" style="margin-top:12px" onclick="copiarSlack()">Copiar mensaje</button>`);
 }
@@ -4384,7 +4356,7 @@ function renderRecepcion(){
       ${I.lineas||0} productos · ${I.diferencias?`<b style="color:var(--orange)">${I.diferencias} con diferencia</b>`:'sin diferencias'}${I.no_esperados?` · ${I.no_esperados} no esperado(s)`:''}${I.fecha_corta?` · <b style="color:var(--orange)">${I.fecha_corta} con fecha corta</b>`:''}${I.danadas?` · <b style="color:var(--orange)">${I.danadas} con dañadas</b>`:''}
       <div>${(I.badges||[]).map(b=>`<span class="badge-warn">${escapeHtml(b)}</span>`).join('')}</div></div>`)+`
     ${RV.rows.some(r=>r.corta>0||r.dan>0)?`<div class="warn-box">Registra en el sistema todo lo recibido, también lo de fecha corta y lo dañado. Después regístralo como merma (MNA) y sepáralo.</div>`:''}
-    ${P?'':`<button class="btn btn-primary btn-block" style="margin-bottom:8px" onclick="openSlackMensaje()">Mensaje para Slack</button>`}
+    ${P||RV.pd?'':`<button class="btn btn-primary btn-block" style="margin-bottom:8px" onclick="openSlackMensaje()">Mensaje para Slack</button>`}
     ${RV.pd&&!P?`<div id="fdr-btn">${fdrBtnHtml()}</div>`:''}
     <button class="btn btn-secondary btn-block" onclick="descargarReporte()">Descargar CSV</button>
     ${RV.pd&&!P?`<button class="link-btn" onclick="pdCopiarFacturar(true)">Copiar lista para el sistema</button>`:''}
@@ -4908,7 +4880,7 @@ async function fdrPrep(abrir){
   if(abrir && fdrItems(R.rows).length) fdrAbrir();
 }
 function fdrBtn(){ const el=document.getElementById('fdr-btn'); if(el && RV) el.innerHTML=fdrBtnHtml(); }
-// Always next to «Mensaje para Slack»; off while the review loads or when the invoice charges nothing that goes back
+// Supplier receptions only; off while the review loads or when the invoice charges nothing that goes back
 function fdrBtnHtml(){
   const listo=RV.fdrFac!==undefined, n=listo?new Set(fdrItems(RV.rows).map(x=>rvSkuOf(x.r))).size:0;
   return `<button class="btn btn-secondary btn-block" style="margin-bottom:8px" ${n?'':'disabled'} onclick="fdrAbrir()">Formato de devolución${n?` · ${n} producto${n===1?'':'s'}`:listo?' · nada que devolver':''}</button>`;
@@ -6908,9 +6880,6 @@ async function admSlack(){
   const tags=await loadSlackTags();
   document.getElementById('adm-tab').innerHTML=`<div class="muted" style="margin-bottom:10px">Un usuario de Slack por renglón (como <b>@alberto</b>). Se etiquetan al inicio del diagnóstico para CH, en el mensaje de todos los hubs. Usa el nombre de usuario de Slack, no el nombre completo.</div>
     <textarea class="text-input" id="adm-slack-tags">${escapeHtml(tags.join('\n'))}</textarea>
-    <div class="section-title" style="margin-top:18px">Proveedor directo: comercial y compras</div>
-    <div class="muted" style="margin-bottom:10px">Un renglón por persona: <b>Nombre = @usuario</b>, con el nombre como viene en la hoja de compras (Comercial o Comprador). Se etiquetan al final del mensaje de cada recepción de proveedor; quien no esté aquí aparece con su nombre.</div>
-    <textarea class="text-input" id="adm-slack-personas" rows="6" placeholder="Mariana López = @mariana">${escapeHtml(Object.entries(SLACK_PERSONAS).map(([n,t])=>n+' = '+t).join('\n'))}</textarea>
     <div class="section-title" style="margin-top:18px">Hubs: entradas en el sistema</div>
     <div class="muted" style="margin-bottom:10px">Un renglón por hub: <b>Hub = @usuario</b> (o @canal). Se etiqueta en «Copiar mensaje para el hub» del Calendario.</div>
     <textarea class="text-input" id="adm-slack-hubs" rows="5" placeholder="MH Contry = @coordinador-contry">${escapeHtml(Object.entries(SLACK_HUBS).map(([s,t])=>hubName(s)+' = '+t).join('\n'))}</textarea>
@@ -6918,12 +6887,7 @@ async function admSlack(){
 }
 async function admGuardarSlack(){
   const tags=[...new Set(document.getElementById('adm-slack-tags').value.split('\n').map(x=>x.trim().replace(/\s+/g,'')).filter(x=>x.replace(/^@/,'').length>=2).map(x=>x.startsWith('@')?x:'@'+x))];
-  const personas={}, malas=[];
-  for(const line of document.getElementById('adm-slack-personas').value.split('\n')){
-    const t=line.trim(); if(!t) continue;
-    const m=t.match(/^(.+?)\s*=\s*@?(\S{2,})$/); if(!m){ malas.push(t); continue; }
-    personas[m[1].trim()]='@'+m[2].replace(/^@/,'');
-  }
+  const malas=[];
   const hubs={};
   for(const line of document.getElementById('adm-slack-hubs').value.split('\n')){
     const t=line.trim(); if(!t) continue;
@@ -6932,7 +6896,7 @@ async function admGuardarSlack(){
     hubs[h.slug]='@'+m[2].replace(/^@/,'');
   }
   if(malas.length){ toast('Revisa estos renglones (Nombre = @usuario, el hub como aparece en la app): '+malas.join(' · '), 5000); return; }
-  try{ await sbUpload('config/slack.json', JSON.stringify({ tags, personas, hubs }, null, 1), 'application/json'); SLACK_TAGS=tags; SLACK_PERSONAS=personas; SLACK_HUBS=hubs; toast('✓ Etiquetas guardadas'); }
+  try{ await sbUpload('config/slack.json', JSON.stringify({ tags, hubs }, null, 1), 'application/json'); SLACK_TAGS=tags; SLACK_HUBS=hubs; toast('✓ Etiquetas guardadas'); }
   catch(e){ toast('No se pudo guardar: '+e.message); }
 }
 
@@ -7239,7 +7203,7 @@ function demoGenerar(){
       ordenes.push({ num_oc:oc(), proveedor:'Bimbo', fecha_entrega:fecha, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
       invoices.push({ area:pdArea(nombre), read_id:'demo-fac-'+key, rec:{ supplier:'Bimbo', printed_supplier:'BIMBO PRUEBA SA DE CV', reference:pre+'-'+int(10000,99999), totals_ok:true, warnings:[], rows:ls.map((l,i)=>invRow(i+1, l, l.pedido)) } });
       ent[key]={ key, titulo:nombre, prov:nombre, items:ls.map((l,i)=>it({ code:l.codigo, producto:l.producto },{ llego:l.pedido, tipo:i?'ok':'rechazo', nota:i?undefined:'Rechaza 2 por fecha corta' })),
-        espera:[`Compras lo pide como «Bimbo»: Inicio muestra Bimbo y Marinela por separado`,`La lista de facturas propone solo la de ${nombre}; si eliges la otra: «Esta factura parece de otra orden»`,`${ls[0].producto}: 2 rechazadas → Formato de devolución junto a Mensaje para Slack`],
+        espera:[`Compras lo pide como «Bimbo»: Inicio muestra Bimbo y Marinela por separado`,`La lista de facturas propone solo la de ${nombre}; si eliges la otra: «Esta factura parece de otra orden»`,`${ls[0].producto}: 2 rechazadas → Formato de devolución en la recepción cerrada`],
         como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+nombre+'</b> → Empezar recepción → elige su factura.' };
     }
   }
