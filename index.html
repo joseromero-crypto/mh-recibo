@@ -5772,10 +5772,20 @@ async function facVerFoto(id, sid0){
   catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.status===410?'La foto solo se puede ver hasta 7 días después de la recepción':e.message); return; }
   if(!p.length){ toast('Esta lectura no tiene fotos'); return; }
   await showModal({ title:p.length===1?'Foto de la factura':`Fotos de la factura · ${p.length}`,
-    html:p.map(x=>`<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener"><img class="fac-foto-full" src="${escapeHtml(x.url)}" alt="Página ${x.page}"></a>`).join('')
+    html:p.map(x=>`<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener"><img class="fac-foto-full" src="${escapeHtml(x.url)}" alt="Página ${x.page}"></a>`
+      +`<button class="btn btn-secondary btn-block" style="margin:-2px 0 12px" onclick="facDescargarFoto(${facJs(x.url)}, ${facJs(facFotoNombre(sid, x.page, p.length))})">Descargar${p.length>1?' página '+x.page:''}</button>`).join('')
       +'<div class="muted" style="margin-top:6px">Toca una foto para abrirla en grande.</div>',
     buttons:[{ label:'Cerrar', value:null }] });
 }
+// «factura_mh-contry_lala_2026-11-28_p1.jpg» from the session id ({hub}__{area}__{fecha}__{epoch})
+function facFotoNombre(sid, page, n){ const [hub, area, fecha]=String(sid).split('__'); return ['factura', hub, String(area||'').replace(/^pd-/,''), fecha].filter(Boolean).join('_')+(n>1?'_p'+page:'')+'.jpg'; }
+// The link lasts 10 minutes and lives on another origin (<a download> is ignored there): fetched as a blob, saved with our name.
+// Fetch refused → Supabase's own ?download= asks the browser to save it.
+async function facDescargarFoto(url, nombre){
+  try{ const r=await fetch(url); if(!r.ok) throw new Error(r.status); downloadBlob(await r.blob(), nombre); }
+  catch(_){ const a=document.createElement('a'); a.href=url+(url.includes('?')?'&':'?')+'download='+encodeURIComponent(nombre); a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }
+}
+function downloadBlob(blob, nombre){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nombre; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 function facElegir(id){ const r=(FACV.lista||[]).concat((FAC[FACV.info.session_id]||{}).reads||[]).find(x=>x.read_id===id); if(!r) return; FACV.elegida=r; FACV.picks={}; FACV.ack=false; FACV.recomparar=null; FACV.compStart=0; FACV.fact=null; facBoxRender(); }
 function facPickLinea(row, v){
   if(document.getElementById('fid-res')) closeSheet();

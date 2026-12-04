@@ -361,7 +361,8 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «Factura» and «FDR» next to «Ver». `calFactura` = photos of the read the latest invoice review used (`facVerFoto(id, sid)`;
   Invoice Reader keeps the photos but hands links only for receptions ≤ 7 days old, `LIST_DAYS` in its server/recepcion.ts →
   410 → toast). `calFdr` = `openRecepcion(…, {fdr:true, fdrAviso:true})`: the form is rebuilt from the report + latest
-  `factura` event (both kept for good), toast when nothing goes back. Download = the photo opened full size / Imprimir → PDF.
+  `factura` event (both kept for good), toast when nothing goes back. Download: «Descargar» under each photo in the pop-up (`facDescargarFoto` fetches the signed link as a blob,
+  `factura_{hub}_{proveedor}_{fecha}[_pN].jpg` by `facFotoNombre`; fallback Supabase `?download=`); FDR = Imprimir → PDF.
 
 - **Códigos (phase 2, 2026-11-25; comercial-plan §3a)** — same in Admin and Comercial (`admCodigos` → `codRender`). Each
   row (product + scanned code) proposes the Retool fix **SKU Calii → código del producto físico**. `skuCalii`: Masterview
