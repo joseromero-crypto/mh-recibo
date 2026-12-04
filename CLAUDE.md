@@ -310,6 +310,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   state `ACOB`; button hidden for Admin, Comercial and after `ACO_HORAS`=24 h from the close, `acoVigente`, skipped in Modo prueba)
   and «Acomodo n de m» on each supplier row of Recepciones (`acoListaConteos`, one query). Screen `screen-acomodo`
   (`openAcomodo`, state `ACO`, back = `acoVolver` → `renderRecepcion`).
+- **Inicio → Acomodo (Jose, 2026-12-04: usually an assembler puts away, not the receptor):** step 1 has a third button
+  «Acomodo» under «O acomoda lo que ya se recibió» (shown when `hubsDe('acomodo')` = `acoHubOk` hubs exist) → Hub (pilot hubs only)
+  → «¿Quién acomoda?» (`receptorStepHtml(3, …)`, same Receptores list) → «¿Qué vas a acomodar?» (`acoIniLoad`/`acoIniHtml`,
+  `INI.aco`): supplier receptions closed in the last `ACO_HORAS`, pending first, «Por acomodar · n de m». Tap → `openRecepcion(info,
+  'acomodo')`, which loads the report and opens Acomodo directly (no closed view, no invoice box). `ACO.desdeIni` → back «← Acomodo»
+  / «Volver a la lista» return to Inicio (list reloaded); answers store the person picked (`ACO.quien` → event `receptor` and
+  `detalle.quien`; `detalle.recibio` = the reception's receptor). The button in the closed view stays (quien = the receptor).
 - Products = `lineas_todas` with recibido > 0 and not no solicitado (`acoProductos`; old closes: report rows). «Sin posición»
   first, then by pasillo-estante-nivel. Position from `fetchSorting(hub)` (`acoPosDe`: barcode, then exact name; complete =
   all three parts; `texto` = Sorting Hub's `posActual`). No sorting → error + retry, nothing can be answered.
