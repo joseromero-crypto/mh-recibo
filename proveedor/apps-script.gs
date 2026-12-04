@@ -457,16 +457,41 @@ function referencia_(ciudad) {
 // Reads tabs through the Sheets API (advanced service «Sheets»): it works with the spreadsheets.readonly scope. Two batch
 // reads per file: raw values (numbers; dates as serial day numbers) and the text shown in each cell (barcodes keep
 // leading zeros). Missing tabs are skipped here and reported by tabla_.
+/* Two reads (raw values, displayed text) paired row by row. A paste or a row added/removed between them shifts one
+ * against the other (2026-12-04: «Resumen» stored with every barcode on the row above its product). So both reads must
+ * agree on every text cell (a text cell displays as itself); otherwise read again, and after LECTURAS tries throw:
+ * the caller keeps its last good copy (orders: next minute; Resumen: retried in 10 min). */
+const LECTURAS = 3;
 function libro_(id, nombres) {
   const titulos = (Sheets.Spreadsheets.get(id, { fields: 'sheets.properties.title' }).sheets || []).map(x => x.properties.title);
-  const hay = nombres.filter(n => titulos.indexOf(n) >= 0), tabs = {};
-  if (hay.length) {
-    const ranges = hay.map(n => "'" + n.replace(/'/g, "''") + "'");
+  const hay = nombres.filter(n => titulos.indexOf(n) >= 0);
+  if (!hay.length) return { tabs: {} };
+  const ranges = hay.map(n => "'" + n.replace(/'/g, "''") + "'");
+  let mal = '';
+  for (let intento = 1; intento <= LECTURAS; intento++) {
+    if (intento > 1) Utilities.sleep(2000);
     const v = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ranges, valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' }).valueRanges;
     const d = Sheets.Spreadsheets.Values.batchGet(id, { ranges: ranges, valueRenderOption: 'FORMATTED_VALUE' }).valueRanges;
-    hay.forEach((n, i) => { tabs[n] = { v: v[i].values || [], d: d[i].values || [] }; });
+    const tabs = {};
+    mal = '';
+    hay.forEach((n, i) => {
+      tabs[n] = { v: v[i].values || [], d: d[i].values || [] };
+      const fila = desfase_(tabs[n].v, tabs[n].d);
+      if (fila && !mal) mal = '«' + n + '» fila ' + fila;
+    });
+    if (!mal) return { tabs: tabs };
+    console.warn('Lecturas desfasadas (' + mal + '), intento ' + intento + ' de ' + LECTURAS);
   }
-  return { tabs: tabs };
+  throw new Error('Lecturas desfasadas: ' + mal + ' (¿alguien pegaba o movía filas?). No se guardó nada.');
+}
+// First sheet row (1-based) where the two reads disagree, or 0 when they line up.
+function desfase_(v, d) {
+  if (v.length !== d.length) return Math.min(v.length, d.length) + 1;
+  for (let i = 0; i < v.length; i++) {
+    const a = v[i] || [], b = d[i] || [];
+    for (let j = 0; j < a.length; j++) if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) return i + 1;
+  }
+  return 0;
 }
 function tabla_(libro, nombre, need) {
   const t = libro.tabs[nombre];

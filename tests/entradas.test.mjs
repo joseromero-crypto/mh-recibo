@@ -95,4 +95,26 @@ if (existsSync(fx)) {
   });
 } else console.log('skip 2026-11-24 dry run (fixtures/entradas-2026-11-24.json missing)');
 
+
+test('barcodes slipped one row in «Resumen» (2026-12-04) → matched by exact name, still verde', () => {
+  const rec = { num_oc: ['C1'], lineas_todas: [L('111', 'Topo Chico 1.5L', 36), L('222', 'Topo Chico 600ml', 48), L('333', 'Ciel 5L', 12)] };
+  // each barcode sits on the row above its product
+  const r = entComparar(rec, data({ C1: { l: [['111', 'Topo Chico naranjada', 0, 'Pz'], ['222', 'Topo Chico 1.5L', 36, 'Pz'], ['333', 'Topo Chico 600ml', 48, 'Pz'], ['444', 'Ciel 5L', 12, 'Pz']] } }));
+  assert.equal(r.estado, 'verde', JSON.stringify(r.difs));
+});
+
+test('product renamed in Retool (no exact-name row) → barcode still wins', () => {
+  const rec = { num_oc: ['C1'], lineas_todas: [L('111', 'Leche entera 1L', 5)] };
+  assert.equal(entComparar(rec, data({ C1: { l: [['111', 'Leche entera LALA 1 litro', 5, 'Pz']] } })).estado, 'verde');
+  assert.equal(entComparar(rec, data({ C1: { l: [['111', 'Leche entera LALA 1 litro', 3, 'Pz']] } })).estado, 'rojo');
+});
+test('shifted OC: a product named differently in Retool is left unflagged, a real name-matched difference still red', () => {
+  const rec = { num_oc: ['C1'], lineas_todas: [L('111', 'Agua A', 5), L('222', 'Agua B', 6), L('333', 'Agua C', 7), L('999', 'Jugo D', 2)] };
+  const rows = [['111', 'Agua Z', 1, 'Pz'], ['222', 'Agua A', 5, 'Pz'], ['333', 'Agua B', 6, 'Pz'], ['999', 'Agua C', 7, 'Pz'], ['555', 'Jugo D 1L', 2, 'Pz']];
+  const r = entComparar(rec, data({ C1: { l: rows } }));
+  assert.equal(r.desfase, true); assert.equal(r.estado, 'verde', JSON.stringify(r.difs));
+  rows[2] = ['333', 'Agua B', 4, 'Pz'];
+  const r2 = entComparar(rec, data({ C1: { l: rows } }));
+  assert.equal(r2.estado, 'rojo'); assert.deepEqual(r2.difs.map(d => d.producto), ['Agua B']);
+});
 console.log(`${n} tests passed`);

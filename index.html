@@ -5940,7 +5940,8 @@ async function admRecepciones(){
 /* ENTRADAS-PURE:BEGIN — closed supplier reception vs what Retool shows as entered (comercial-plan §1). No DOM, no globals:
    tests/entradas.test.mjs evals this block. `data` = rec_pd_entradas.data of the hub: { ocs: { "<Num Oc>": { p, f,
    l:[[codigo, item, entrada, 'Kg'|'Pz'], …] } } }. Match: Num Oc = the reception's num_oc, then the line by barcode (leading
-   zeros off, like codeKey), else the exact name (normName). Units: Retool's, like the OC — a pack line ordered in piezas
+   zeros off, like codeKey), else the exact name (normName); a barcode row that names another product loses to a row with
+   our exact name. Units: Retool's, like the OC — a pack line ordered in piezas
    (pedido_en 'piezas') compares recibido × pack_n. Compared against our Recibido, never Pedido. Kg: CH tolerance. */
 function entCodigo(c){ const s=String(c==null?'':c).replace(/\s+/g,'').replace(/\.0+$/,''); return /^\d+$/.test(s) ? (s.replace(/^0+/,'')||s) : s.toUpperCase(); }
 function entNombre(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); }
@@ -5963,22 +5964,31 @@ function entComparar(rec, data){
   for(const o of hay) for(const [codigo, item, entrada, ud] of D[o].l||[]){
     const k=entCodigo(codigo), n=entNombre(item);
     let x=(k && byCode.get(k)) || (!k && byName.get(n));
-    if(!x){ x={ codigo:k, bc:String(codigo==null?'':codigo).trim(), item, kgpz:ud==='Kg'?'Kg':'Pz', entrada:0, usado:false }; rt.push(x); if(k) byCode.set(k, x); if(n && !byName.has(n)) byName.set(n, x); }
+    if(!x){ x={ codigo:k, bc:String(codigo==null?'':codigo).trim(), item, n, kgpz:ud==='Kg'?'Kg':'Pz', entrada:0, usado:false }; rt.push(x); if(k) byCode.set(k, x); }
+    if(n && !byName.has(n)) byName.set(n, x);
     x.entrada=entR2(x.entrada+(Number(entrada)||0));
   }
   const difs=[], tol=(kgpz, q)=>kgpz==='Kg' ? Math.max(0.05*q, 0.10) : 0;
-  for(const l of rec.lineas_todas){
-    if(l.no_solicitado) continue;
+  const ls=rec.lineas_todas.filter(l=>!l.no_solicitado).map(l=>{
     const sk=String(l.sku_key||''), k=/^name:/.test(sk)?'':entCodigo(sk), n=entNombre(l.producto);
-    const x=(k && byCode.get(k)) || byName.get(n) || null;
+    return { l, sk, k, xc:(k && byCode.get(k)) || null, xn:byName.get(n) || null };
+  });
+  /* Barcodes that slipped one row (2026-12-04: a «Resumen» copy read while compras pasted, every code on the row above its
+     product): when most lines whose barcode and exact name both match point at different rows, the barcodes of these OCs
+     can't be trusted. Then lines match by exact name only, and lines or rows left unmatched aren't flagged (we can't tell).
+     Otherwise barcode first, and a barcode row naming another product loses to a row with our exact name. */
+  const choque=ls.filter(z=>z.xc && z.xn && z.xc!==z.xn).length, acuerdo=ls.filter(z=>z.xc && z.xc===z.xn).length;
+  const desfase=choque>=2 && choque>acuerdo;
+  for(const { l, sk, k, xc, xn } of ls){
+    const x=desfase ? xn : (xc && (!xc.n || xc.n===entNombre(l.producto) || !xn) ? xc : xn || xc);
     const rec_=entRecibidoOC(l);
-    if(!x){ if(!faltan.length && rec_>0) difs.push({ producto:l.producto, codigo:k, bc:k?sk:'', kgpz:l.kgpz||'Pz', recibido:rec_, entrada:0, dir:'sin_entrada' }); continue; }
+    if(!x){ if(!faltan.length && !desfase && rec_>0) difs.push({ producto:l.producto, codigo:k, bc:k?sk:'', kgpz:l.kgpz||'Pz', recibido:rec_, entrada:0, dir:'sin_entrada' }); continue; }
     x.usado=true;
     const d=entR2(rec_-x.entrada);
     if(Math.abs(d)>tol(l.kgpz, Math.max(rec_, x.entrada))+1e-9) difs.push({ producto:l.producto, codigo:k, bc:k?sk:x.bc, kgpz:l.kgpz||'Pz', recibido:rec_, entrada:x.entrada, dir:d>0?'sin_entrada':'sin_recibir' });
   }
-  for(const x of rt) if(!x.usado && x.entrada>0) difs.push({ producto:x.item, codigo:x.codigo, bc:x.bc, kgpz:x.kgpz, recibido:0, entrada:x.entrada, dir:'sin_recibir' });
-  return { estado:difs.length?'rojo':faltan.length?'amarillo':'verde', ocs, faltan, difs };
+  if(!desfase) for(const x of rt) if(!x.usado && x.entrada>0) difs.push({ producto:x.item, codigo:x.codigo, bc:x.bc, kgpz:x.kgpz, recibido:0, entrada:x.entrada, dir:'sin_recibir' });
+  return { estado:difs.length?'rojo':faltan.length?'amarillo':'verde', ocs, faltan, difs, desfase };
 }
 /* ENTRADAS-PURE:END */
 

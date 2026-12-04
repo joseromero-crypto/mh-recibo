@@ -414,6 +414,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «Resumen» never shows, so a red reception (bar detail and morning list, Admin and Comercial — Comercial's second write)
   gets «El hub ya lo corrigió · marcar en verde» → event tipo `entrada` {ok, quien, difs} on its session, latest wins,
   «Quitar» = ok:false (`entMarcar`, `entManualHtml`, read into `ENT.ok` by `entLoad`; `entDe` turns rojo → verde + `manual`; bar label, tag and tooltip get «*»). Permanent: a later «Resumen» read never turns it red again.
+  **Desfase (2026-12-04):** `libro_` reads each tab twice (raw values + displayed text, the barcode comes from the second)
+  and pairs them by row; a paste in «Resumen» between the two calls stored every barcode on the row above its product (64
+  receptions red). `libro_` now checks every text cell agrees (`desfase_`), re-reads up to `LECTURAS`=3 times, else throws
+  (nothing written; Resumen retried in 10 min). App side, `entComparar`: a barcode row naming another product loses to a row
+  with our exact name; when most lines' barcode and exact-name rows disagree (`desfase`, ≥2), that reception matches by name
+  only and leaves unmatched lines/rows unflagged.
   Cache 60 s (`ENT`). Table missing → a setup note, bars as before. Modo prueba: planted once
   (`DEMO.st.entPlantado`: Cremería verde, Botanas rojo, Panadería amarillo at Contry, Botanas sin OC at Cumbres); panel
   tab «Comercial» lists what to expect. CH receptions: pending another source.
