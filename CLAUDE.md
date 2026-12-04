@@ -350,6 +350,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   CSV downloads (Proveedores, Códigos) stay: they are what comercial uses. A new write control in the closed view must
   check `rvSoloVer()`.
 
+- **Factura / FDR from the calendar (2026-12-04, comercial)** — a closed supplier bar's detail (Admin and Comercial) has
+  «Factura» and «FDR» next to «Ver». `calFactura` = photos of the read the latest invoice review used (`facVerFoto(id, sid)`;
+  Invoice Reader keeps the photos but hands links only for receptions ≤ 7 days old, `LIST_DAYS` in its server/recepcion.ts →
+  410 → toast). `calFdr` = `openRecepcion(…, {fdr:true, fdrAviso:true})`: the form is rebuilt from the report + latest
+  `factura` event (both kept for good), toast when nothing goes back. Download = the photo opened full size / Imprimir → PDF.
+
 - **Códigos (phase 2, 2026-11-25; comercial-plan §3a)** — same in Admin and Comercial (`admCodigos` → `codRender`). Each
   row (product + scanned code) proposes the Retool fix **SKU Calii → código del producto físico**. `skuCalii`: Masterview
   `sku` through `codigo_sistema` → `pickEntry` (hub's city; skipped on `nameClash`), else `skuPorNombre`: Masterview's

@@ -558,7 +558,7 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
     <div id="aco-card"></div>
     <div class="tabs" id="aco-tabs"></div>
     <div id="aco-rows"></div>
-    <button class="btn btn-secondary btn-block" style="margin-top:18px" onclick="acoVolver()">Volver a la recepción</button>
+    <button class="btn btn-secondary btn-block" id="aco-volver" style="margin-top:18px" onclick="acoVolver()">Volver a la recepción</button>
   </div>
 </div>
 
@@ -768,7 +768,8 @@ if (IS_LOCAL && !/[?&]demo=/.test(location.search)) HUBS.push({ name:'Test hub (
 const SORTING_SLUG = { 'test-hub':'mh-contry' };
 // City lookup (Masterview hubCities): CH Guadalupe has no entry of its own and sells what Monterrey sells.
 const CITY_SLUG = { 'test-hub':'mh-contry', 'ch-guadalupe':'mh-guadalupe' };
-const hubsDe = origen => HUBS.filter(h=>origen==='pd' || !h.soloPd); // soloPd hubs show only under Proveedor directo
+const hubsDe = origen => origen==='acomodo' ? HUBS.filter(h=>acoHubOk(h.slug)) // Acomodo: only the pilot hubs
+  : HUBS.filter(h=>origen==='pd' || !h.soloPd); // soloPd hubs show only under Proveedor directo
 // §6.2b "Empezar sin archivo" — built (Phase 2) but switched off: receptors would get used to scanning before
 // uploading and miss the real-time flags. Kept for emergencies / a future version.
 const SIN_ARCHIVO_ENABLED = false;
@@ -1255,6 +1256,7 @@ function iniPick(k, v){
   INI.active=undefined;
   renderInicio();
   if(INI.origen==='pd'){ if(k==='receptor') pdLoad(); }
+  else if(INI.origen==='acomodo'){ if(k==='receptor') acoIniLoad(); }
   else if(INI.receptor) refreshActive();
   const steps=document.querySelectorAll('#inicio-body .step'); const last=steps[steps.length-1];
   if(last) setTimeout(()=>last.scrollIntoView({behavior:'smooth', block:'nearest'}),30);
@@ -1265,8 +1267,8 @@ function iniFreeName(){
   if(v.length<2){ toast('Escribe tu nombre'); return; }
   iniPick('receptor', v);
 }
-function receptorStepHtml(n){
-  let h=`<div class="step"><div class="step-title">${n} · ¿Quién recibe?</div>`;
+function receptorStepHtml(n, titulo='¿Quién recibe?'){
+  let h=`<div class="step"><div class="step-title">${n} · ${titulo}</div>`;
   const list=receptoresDeHub(INI.hub);
   if(RECEPTORES===undefined) h+=`<div class="muted">Cargando receptores…</div>`;
   else if(list && list.length){
@@ -1283,9 +1285,18 @@ function renderInicio(){
   // 1 · CH Guadalupe | Proveedor directo (proveedorDirecto-plan §6.1)
   let h=`<div class="step"><div class="step-title">1 · ¿De dónde viene la entrega?</div><div class="choice-grid">`
     +`<button class="choice big ${INI.origen==='ch'?'sel':''}" onclick="iniPick('origen','ch')">CH Guadalupe</button>`
-    +`<button class="choice big ${INI.origen==='pd'?'sel':''}" onclick="iniPick('origen','pd')">Proveedor directo</button></div></div>`;
+    +`<button class="choice big ${INI.origen==='pd'?'sel':''}" onclick="iniPick('origen','pd')">Proveedor directo</button></div>`
+    // Acomodo (Jose, 2026-12-04): usually an assembler puts away what a supplier reception received
+    +(hubsDe('acomodo').length?`<div class="step-title" style="margin-top:14px">O acomoda lo que ya se recibió</div>
+      <button class="choice big ${INI.origen==='acomodo'?'sel':''}" style="width:100%" onclick="iniPick('origen','acomodo')">Acomodo</button>`:'')+`</div>`;
   if(INI.origen) h+=`<div class="step"><div class="step-title">2 · Hub</div><div class="choice-grid">`
     +hubsDe(INI.origen).map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="iniPick('hub','${x.slug}')">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
+  if(INI.origen==='acomodo'){
+    if(INI.hub) h+=receptorStepHtml(3, '¿Quién acomoda?');
+    if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué vas a acomodar?</div>${acoIniHtml()}</div>`;
+    h+=`<button class="link-btn" style="color:var(--gray-500);margin-top:28px" onclick="openAdmin()">Admin</button>`;
+    b.innerHTML=h; return;
+  }
   if(INI.origen==='pd'){
     if(INI.hub) h+=receptorStepHtml(3);
     if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué proveedor llegó?</div>${pdStepHtml()}
@@ -1346,6 +1357,7 @@ function goInicio(){
   closeCamera(); closeSheet();
   showScreen('screen-inicio'); renderInicio();
   if(INI.origen==='pd'){ if(INI.receptor) pdLoad(); if(INI.area) refreshActive(); }
+  else if(INI.origen==='acomodo'){ if(INI.receptor) acoIniLoad(); }
   else if(INI.receptor) refreshActive();
 }
 // Borrar envío: a file uploaded by mistake (wrong hub, a test). Typed "borrar" confirms. The reception's events stay
@@ -4299,7 +4311,9 @@ async function openRecepcion(info, from, opts={}){
       acum:info.parcial?parseNum(g('Recibido acumulado')):null, corta:parseNum(g('Fecha corta'))||0, cad:g('Caducidad mínima'), dan:parseNum(g('Dañadas'))||0, notas:g('Notas (correcciones / confirmaciones)'), _n:normName(g('Producto')) }; });
   let ticks=new Set(); try{ ticks=new Set(JSON.parse(localStorage.getItem('mr_ticks_'+info.reporte)||'[]')); }catch(_){}
   RV={ info, rows, csv, ticks, pd:pdRep, from, corr:null, corrBusy:false, f:{ q:'', vista:info.parcial?'todos':pdRep?'llego':rows.some(r=>!r.pns && rvDistinto(r))?'dif':'igual', solo:'', estado:'', kgpz:'', pasillo:'', sort:'archivo' } };
+  if(opts.fdrAviso) RV.fdrAviso=true; // opened by the calendar's FDR button: say so when nothing goes back
   FACV=null;
+  if(from==='acomodo'){ openAcomodo(); return; } // Inicio → Acomodo: no closed view, no invoice box
   renderRecepcion();
   if(pdRep && !info.parcial && info.lineas_todas){ if(from==='comercial') facBoxSoloVer(info); else facBoxLoad(info, opts); }
   if(pdRep && !info.parcial) fdrPrep(!!opts.fdr); // just closed (opts.fdr): the return form opens, ready to print
@@ -4411,7 +4425,35 @@ function rvCorrHtml(r){
 const ACOMODO_HUBS=['mh-contry'];        // pilot (Jose, 2026-12-01); supplier receptions only
 const ACO_HORAS=24;                      // answers can be given or changed until 24 h after the close
 const SH_HUBS=new Set(['mh-contry','mh-cumbres','mh-guadalupe','mh-san-nicolas','mh-avicola','mh-zapopan','mh-condesa','ch-guadalupe']); // sh_* check constraint
-function acoActivo(I){ return !!(I && isPdArea(I.area) && !I.parcial && (ACOMODO_HUBS.includes(I.hub) || (IS_LOCAL && I.hub==='test-hub') || DEMO)); }
+function acoHubOk(slug){ return ACOMODO_HUBS.includes(slug) || (IS_LOCAL && slug==='test-hub') || !!DEMO; }
+function acoActivo(I){ return !!(I && isPdArea(I.area) && !I.parcial && acoHubOk(I.hub)); }
+/* Inicio → Acomodo → hub → ¿Quién acomoda? (Jose, 2026-12-04): supplier receptions closed in the last ACO_HORAS, pending first.
+   INI.aco = undefined (loading) | 'err' | [{ r, n, total }]. Tapping one opens Acomodo directly (openRecepcion(…, 'acomodo')). */
+let _acoIniTok=0;
+async function acoIniLoad(){
+  const tok=++_acoIniTok, hub=INI.hub; INI.aco=undefined; renderInicio();
+  let out;
+  try{
+    const list=(await listCerradas(hub, 'pd', 3)).filter(r=>!r.parcial && r.lineas_todas && acoActivo(r) && acoVigente(r));
+    const evs=list.length ? await pgSelectAll('rec_events', `tipo=eq.acomodo&session_id=in.(${list.map(r=>'"'+encodeURIComponent(r.session_id)+'"').join(',')})&select=session_id,sku_key`) : [];
+    out=list.map(r=>{ const ps=acoProductos(r), k=new Set(evs.filter(e=>e.session_id===r.session_id).map(e=>e.sku_key)); return { r, total:ps.length, n:ps.filter(p=>k.has(p.sku_key)).length }; })
+      .filter(x=>x.total).sort((a,b)=>((a.n>=a.total)-(b.n>=b.total)) || Date.parse(b.r.ts)-Date.parse(a.r.ts));
+  }catch(_){ out='err'; }
+  if(tok!==_acoIniTok || INI.origen!=='acomodo' || INI.hub!==hub) return;
+  INI.aco=out; renderInicio();
+}
+function acoIniHtml(){
+  const L=INI.aco;
+  if(L===undefined) return '<div class="muted">Cargando recepciones…</div>';
+  if(L==='err') return `<div class="err-box">Sin conexión para leer las recepciones.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="acoIniLoad()">Volver a intentar</button></div>`;
+  if(!L.length) return `<div class="empty-hint">No hay recepciones de proveedor por acomodar (se acomodan hasta ${ACO_HORAS} horas después de cerrarlas).</div>`;
+  return L.map((x,i)=>{ const r=x.r, fin=x.n>=x.total;
+    return `<button class="res-item" onclick="acoIniAbrir(${i})"><div style="flex:1">
+      <div class="res-name">${escapeHtml(r.proveedor||areaName(r.area))} · ${fechaLarga(r.fecha)}</div>
+      <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}cerrada ${localHM(new Date(r.ts))} · recibió ${escapeHtml((r.receptores||[r.receptor]).join(', '))}</div>
+      <div class="res-sub">${fin?`Acomodo completo · ${x.total} productos`:`<b>Por acomodar · ${x.n} de ${x.total} productos</b>`}</div></div><span style="font-size:20px">›</span></button>`; }).join('');
+}
+function acoIniAbrir(i){ const x=Array.isArray(INI.aco) && INI.aco[i]; if(x) openRecepcion(x.r, 'acomodo'); }
 function acoVigente(I){ if(DEMO) return true; const t=Date.parse(I && I.ts); return !t || serverNow().getTime()-t < ACO_HORAS*3600e3; } // modo prueba: its planted closes are days old
 // What stayed in the hub: products received (no solicitados, rejected and «No llegó» went back or never came).
 function acoProductos(I, rows){
@@ -4456,7 +4498,7 @@ function acoBoxHtml(I){
   const vista=rvSoloVer() || !RV || RV.from==='admin', vig=acoVigente(I), fin=B.hechos>=B.total, puede=!vista && vig;
   // Say why there is no button (Jose, 2026-12-02: the box showed «0 de 15» from Admin with no way in)
   const porque=puede||fin?'':!vig?`<div class="note" style="margin-top:8px">Pasaron más de ${ACO_HORAS} horas desde el cierre: ya no se puede acomodar.</div>`
-    :`<div class="note" style="margin-top:8px">Desde aquí solo se ve el avance. El receptor lo hace en Inicio → Proveedor directo → ${escapeHtml(hubName(I.hub))} → Recepciones de proveedor cerradas.</div>`;
+    :`<div class="note" style="margin-top:8px">Desde aquí solo se ve el avance. Se hace en Inicio → Acomodo → ${escapeHtml(hubName(I.hub))}.</div>`;
   return `<div class="info-card"><div style="font-size:17px;font-weight:800;margin-bottom:2px">Acomodar lo recibido · ${B.hechos} de ${B.total}</div>
     <div class="muted" style="margin-bottom:${puede?10:0}px">${fin?'Todo lo recibido tiene su lugar confirmado o sugerido.':'Escanea una pieza de cada producto al acomodarlo y confirma su lugar en el sorting.'}</div>
     ${puede?`<button class="btn ${fin?'btn-secondary':'btn-primary'} btn-block" onclick="openAcomodo()">${fin?'Ver el acomodo':B.hechos?'Seguir acomodando':'Empezar a acomodar'}</button>`:porque}</div>`;
@@ -4483,7 +4525,10 @@ let ACO=null; // { info, from, prods, ans:Map, so, soErr, foco:{p, metodo, via, 
 async function openAcomodo(){
   if(!RV || !RV.info) return;
   const I=RV.info;
-  ACO={ info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:null, busy:false, cargando:true, abierto:serverNow().toISOString() };
+  const desdeIni=RV.from==='acomodo'; // Inicio → Acomodo: the person picked in «¿Quién acomoda?» answers, back goes to that list
+  document.querySelector('#screen-acomodo .back').textContent=desdeIni?'← Acomodo':'← Recepción';
+  document.getElementById('aco-volver').textContent=desdeIni?'Volver a la lista':'Volver a la recepción';
+  ACO={ desdeIni, quien:desdeIni?INI.receptor:null, info:I, prods:acoProductos(I, RV.rows), ans:new Map(), so:null, soErr:false, foco:null, form:false, editar:false, tab:null, busy:false, cargando:true, abierto:serverNow().toISOString() };
   document.getElementById('aco-title').textContent=`Acomodar · ${I.proveedor||areaName(I.area)}`;
   document.getElementById('aco-card').innerHTML=''; document.getElementById('aco-rows').innerHTML='<div class="muted">Cargando…</div>';
   showScreen('screen-acomodo'); acoRender();
@@ -4496,6 +4541,7 @@ async function openAcomodo(){
   acoOrdenar(); acoRender(); acoFocusScan();
 }
 function acoVolver(){
+  if(ACO && ACO.desdeIni){ ACO=null; RV=null; goInicio(); return; }
   ACO=null; showScreen('screen-recepciones');
   if(RV) renderRecepcion();
 }
@@ -4700,9 +4746,9 @@ function acoGuardar(resultado, P){
     }
   }
   const ev={ session_id:I.session_id, hub:I.hub, area:I.area, fecha:I.fecha, tipo:'acomodo', sku_key:p.sku_key, producto:p.producto, cantidad:null,
-    metodo:f.metodo, receptor:I.receptor, device_id:DEVICE_ID, ts:now.toISOString(),
+    metodo:f.metodo, receptor:A.quien||I.receptor, device_id:DEVICE_ID, ts:now.toISOString(),
     detalle:{ uid:newUid(), resultado, codigo:f.codigo||p.barcode||'', via:f.via, pos_sorting:pos.texto||null, pos_usada:usada,
-      sorting_version:A.so && A.so.updatedAt || null, quien:I.receptor, sh:feed?sh:false, cambia:prev?prev.detalle.uid:undefined,
+      sorting_version:A.so && A.so.updatedAt || null, quien:A.quien||I.receptor, recibio:I.receptor, sh:feed?sh:false, cambia:prev?prev.detalle.uid:undefined,
       // Timing (Jose, 2026-12-03): when the screen opened, when this piece was scanned, seconds scan → answer
       abierto_ts:A.abierto, escaneo_ts:f.t||null, seg:f.t?Math.max(0,Math.round((now.getTime()-Date.parse(f.t))/1000)):null } };
   OUTBOX.push(ev); saveOutbox(); flushOutbox();
@@ -4818,6 +4864,7 @@ async function fdrPrep(abrir){
   if(RV!==R) return;
   R.fdrFac=d; fdrBtn();
   if(abrir && fdrItems(R.rows).length) fdrAbrir();
+  else if(abrir && R.fdrAviso) toast('Nada que devolver en esta recepción');
 }
 function fdrBtn(){ const el=document.getElementById('fdr-btn'); if(el && RV) el.innerHTML=fdrBtnHtml(); }
 // Always next to «Mensaje para Slack»; off while the review loads or when the invoice charges nothing that goes back
@@ -5718,11 +5765,11 @@ function facNombre(x){
 function facSub(x){ return `${x.invoice_date?'Factura del '+fechaLarga(x.invoice_date)+' · ':''}${(x.rows||[]).length} renglones`; }
 function facFotoLink(id){ return `<button class="link-btn fac-ver-foto" onclick="facVerFoto(${facJs(id)})">Ver foto cargada</button>`; }
 // «Ver foto cargada»: Invoice Reader hands 10-minute links, only for this reception's hub; asked again on every tap.
-async function facVerFoto(id){
-  // Comercial's read-only box (facBoxSoloVer) never sets FACV: the session comes from the open reception then
-  const sid=(FACV && FACV.info && FACV.info.session_id) || (RV && RV.info && RV.info.session_id); if(!sid) return;
+async function facVerFoto(id, sid0){
+  // Comercial's read-only box (facBoxSoloVer) never sets FACV: the session comes from the open reception then; the calendar passes it
+  const sid=sid0 || (FACV && FACV.info && FACV.info.session_id) || (RV && RV.info && RV.info.session_id); if(!sid) return;
   let p; try{ p=(await irPost({ action:'photos', sessionId:sid, readId:id })).photos||[]; }
-  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.message); return; }
+  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.status===410?'La foto solo se puede ver hasta 7 días después de la recepción':e.message); return; }
   if(!p.length){ toast('Esta lectura no tiene fotos'); return; }
   await showModal({ title:p.length===1?'Foto de la factura':`Fotos de la factura · ${p.length}`,
     html:p.map(x=>`<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener"><img class="fac-foto-full" src="${escapeHtml(x.url)}" alt="Página ${x.page}"></a>`).join('')
@@ -6138,9 +6185,24 @@ function admCalVer(i, m='admin'){
     ${r.aco?`<div style="font-size:13px;margin-top:6px">${acoTxt(r.aco, true)}</div>`:''}
     ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
     ${c?'':`<div class="muted" style="font-size:12px;margin-top:4px" id="cal-avance">Cargando avance…</div>`}
-    ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
+    ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${c&&isPdArea(r.area)?`<button class="btn btn-secondary" onclick="calFactura(${i})">Factura</button><button class="btn btn-secondary" onclick="calFdr(${i},'${m}')">FDR</button>`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
     ${!c&&m==='admin'?`<div class="btns"><button class="btn btn-danger" id="cal-borrar" onclick="admCalBorrar(${i})">Borrar recepción</button></div>`:''}</div>`;
   if(!c) admCalAvance(r, m);
+}
+/* Supplier reception (Comercial asked, 2026-12-04): the invoice photos and the return form straight from the bar.
+   Factura = the photos of the read its review used (Invoice Reader hands links only for receptions ≤ 7 days old).
+   FDR = rebuilt from the report + the latest invoice review (kept for good), so it opens on the reception. */
+async function calFactura(i){
+  const r=_admCal[i], sid=r&&r.session_id; if(!sid) return;
+  let ev; try{ ev=await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.factura&select=detalle&order=id.desc&limit=20`); }
+  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo buscar la factura':e.message); return; }
+  const d=(ev.find(e=>e.detalle && e.detalle.read_id && e.detalle.fase!=='inicio') || ev.find(e=>e.detalle && e.detalle.read_id) || {}).detalle;
+  if(!d){ toast(ev.some(e=>e.detalle && e.detalle.manual)?'Se comparó a mano: no hay foto de la factura':'Esta recepción no tiene foto de factura'); return; }
+  facVerFoto(d.read_id, sid);
+}
+function calFdr(i, m){
+  const r=_admCal[i]; if(!r || !r.cerrada) return;
+  openRecepcion(Object.assign({ envio:r.envio }, r.cerrada), m, { fdr:true, fdrAviso:true });
 }
 /* Open reception: how far the count went (products scanned of the envío, last scan). Blind count doesn't apply here:
    Admin and Comercial only. A wrong/old click (another bar opened meanwhile) is ignored. */
