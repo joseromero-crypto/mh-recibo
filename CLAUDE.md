@@ -199,7 +199,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `fixtures/factura_stub.json`, the record shape); `?irlive=1` calls the real one (refused by CORS from localhost).
 - List names (2026-11-17): `facNombre` shows Invoice Reader's `label` (supplier · folio · day · time · who scanned; `list`
   now includes its default «captura» scans too), with a local fallback for an older reader. «Ver foto cargada»
-  (`facVerFoto`) asks IR `photos {sessionId, readId}` for 10-minute links on every tap (receptions up to 7 days old);
+  (`facVerFoto`) asks IR `photos {sessionId, readId}` for 10-minute links on every tap (any age since 2026-12-04);
   shown on each listed scan and on the saved review. Photos are never cached here.
 - Expected use: invoice scanned on the phone in Invoice Reader, count on the laptop here, scan picked from the list at the
   close. The Recibir/Resumen strip is a one-line «Foto de factura» link (`fac-mini`, `facAbrir`) until opened or sent.
@@ -359,8 +359,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 
 - **Factura / FDR from the calendar (2026-12-04, comercial)** — a closed supplier bar's detail (Admin and Comercial) has
   «Factura» and «FDR» next to «Ver». `calFactura` = photos of the read the latest invoice review used (`facVerFoto(id, sid)`;
-  Invoice Reader keeps the photos but hands links only for receptions ≤ 7 days old, `LIST_DAYS` in its server/recepcion.ts →
-  410 → toast). `calFdr` = `openRecepcion(…, {fdr:true, fdrAviso:true})`: the form is rebuilt from the report + latest
+  any age: Invoice Reader's `photos` dropped its 7-day limit the same day, Jose deploys it). `calFdr` = `openRecepcion(…, {fdr:true, fdrAviso:true})`: the form is rebuilt from the report + latest
   `factura` event (both kept for good), toast when nothing goes back. Download: «Descargar» under each photo in the pop-up (`facDescargarFoto` fetches the signed link as a blob,
   `factura_{hub}_{proveedor}_{fecha}[_pN].jpg` by `facFotoNombre`; fallback Supabase `?download=`); FDR = Imprimir → PDF.
 

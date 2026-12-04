@@ -238,6 +238,7 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .res-item{display:flex;gap:10px;align-items:center;background:var(--c-surface);border:none;border-radius:18px;padding:8px 14px 8px 8px;width:100%;text-align:left;cursor:pointer;margin-bottom:6px;min-height:58px}
 .res-item:hover{background:var(--c-surface-hover)}
 .res-item.grey{opacity:.5}
+.res-item.aco-fin{background:var(--c-white);border:1.5px solid var(--c-line)}
 .res-name{font-size:14px;font-weight:700;line-height:1.25}
 .res-sub{font-size:12px;color:var(--c-muted);margin-top:2px}
 .res-pos{font-size:22px;font-weight:800;color:var(--c-teal-dark);min-width:44px;text-align:center}
@@ -1256,7 +1257,7 @@ function iniPick(k, v){
   INI.active=undefined;
   renderInicio();
   if(INI.origen==='pd'){ if(k==='receptor') pdLoad(); }
-  else if(INI.origen==='acomodo'){ if(k==='receptor') acoIniLoad(); }
+  else if(INI.origen==='acomodo'){ if(k==='receptor' && INI.receptor) acoIniLoad(); }
   else if(INI.receptor) refreshActive();
   const steps=document.querySelectorAll('#inicio-body .step'); const last=steps[steps.length-1];
   if(last) setTimeout(()=>last.scrollIntoView({behavior:'smooth', block:'nearest'}),30);
@@ -1292,7 +1293,10 @@ function renderInicio(){
   if(INI.origen) h+=`<div class="step"><div class="step-title">2 · Hub</div><div class="choice-grid">`
     +hubsDe(INI.origen).map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="iniPick('hub','${x.slug}')">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
   if(INI.origen==='acomodo'){
-    if(INI.hub) h+=receptorStepHtml(3, '¿Quién acomoda?');
+    // Open answer (Jose, 2026-12-04): many assemblers, not in Receptores; never remembered (rule 7)
+    if(INI.hub) h+=`<div class="step"><div class="step-title">3 · ¿Quién acomoda?</div>${INI.receptor
+      ?`<div class="choice-grid"><button class="choice sel" onclick="iniPick('receptor',null)">${escapeHtml(INI.receptor)}</button></div><div class="muted" style="font-size:12px;margin-top:4px">Toca tu nombre para cambiarlo.</div>`
+      :`<div style="display:flex;gap:8px"><input id="aco-nombre" class="text-input" placeholder="Tu nombre" autocomplete="off" autocapitalize="words" onkeydown="if(event.key==='Enter')acoIniNombre()"><button class="btn btn-primary" onclick="acoIniNombre()">OK</button></div>`}</div>`;
     if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué vas a acomodar?</div>${acoIniHtml()}</div>`;
     h+=`<button class="link-btn" style="color:var(--gray-500);margin-top:28px" onclick="openAdmin()">Admin</button>`;
     b.innerHTML=h; return;
@@ -4447,11 +4451,18 @@ function acoIniHtml(){
   if(L===undefined) return '<div class="muted">Cargando recepciones…</div>';
   if(L==='err') return `<div class="err-box">Sin conexión para leer las recepciones.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="acoIniLoad()">Volver a intentar</button></div>`;
   if(!L.length) return `<div class="empty-hint">No hay recepciones de proveedor por acomodar (se acomodan hasta ${ACO_HORAS} horas después de cerrarlas).</div>`;
-  return L.map((x,i)=>{ const r=x.r, fin=x.n>=x.total;
-    return `<button class="res-item" onclick="acoIniAbrir(${i})"><div style="flex:1">
+  const nf=L.filter(x=>x.n<x.total).length;
+  return (nf?'':'<div class="note">Todo lo recibido ya está acomodado.</div>')+L.map((x,i)=>{ const r=x.r, fin=x.n>=x.total;
+    // finished ones go last, white with a teal tag, under their own title (Jose, 2026-12-04)
+    return `${fin && i===nf?`<div class="step-title" style="margin-top:14px">Ya acomodadas</div>`:''}<button class="res-item${fin?' aco-fin':''}" onclick="acoIniAbrir(${i})"><div style="flex:1">
       <div class="res-name">${escapeHtml(r.proveedor||areaName(r.area))} · ${fechaLarga(r.fecha)}</div>
       <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}cerrada ${localHM(new Date(r.ts))} · recibió ${escapeHtml((r.receptores||[r.receptor]).join(', '))}</div>
-      <div class="res-sub">${fin?`Acomodo completo · ${x.total} productos`:`<b>Por acomodar · ${x.n} de ${x.total} productos</b>`}</div></div><span style="font-size:20px">›</span></button>`; }).join('');
+      <div class="res-sub">${fin?`<span class="tag green">Acomodada</span> ${x.total} productos`:`<b>Por acomodar · ${x.n} de ${x.total} productos</b>`}</div></div><span style="font-size:20px">›</span></button>`; }).join('');
+}
+function acoIniNombre(){
+  const v=String(document.getElementById('aco-nombre').value||'').trim().replace(/\s+/g,' ');
+  if(v.length<2){ toast('Escribe tu nombre'); return; }
+  iniPick('receptor', v);
 }
 function acoIniAbrir(i){ const x=Array.isArray(INI.aco) && INI.aco[i]; if(x) openRecepcion(x.r, 'acomodo'); }
 function acoVigente(I){ if(DEMO) return true; const t=Date.parse(I && I.ts); return !t || serverNow().getTime()-t < ACO_HORAS*3600e3; } // modo prueba: its planted closes are days old
@@ -5769,7 +5780,7 @@ async function facVerFoto(id, sid0){
   // Comercial's read-only box (facBoxSoloVer) never sets FACV: the session comes from the open reception then; the calendar passes it
   const sid=sid0 || (FACV && FACV.info && FACV.info.session_id) || (RV && RV.info && RV.info.session_id); if(!sid) return;
   let p; try{ p=(await irPost({ action:'photos', sessionId:sid, readId:id })).photos||[]; }
-  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.status===410?'La foto solo se puede ver hasta 7 días después de la recepción':e.message); return; }
+  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo abrir la foto':e.message); return; }
   if(!p.length){ toast('Esta lectura no tiene fotos'); return; }
   await showModal({ title:p.length===1?'Foto de la factura':`Fotos de la factura · ${p.length}`,
     html:p.map(x=>`<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener"><img class="fac-foto-full" src="${escapeHtml(x.url)}" alt="Página ${x.page}"></a>`
@@ -6200,7 +6211,7 @@ function admCalVer(i, m='admin'){
   if(!c) admCalAvance(r, m);
 }
 /* Supplier reception (Comercial asked, 2026-12-04): the invoice photos and the return form straight from the bar.
-   Factura = the photos of the read its review used (Invoice Reader hands links only for receptions ≤ 7 days old).
+   Factura = the photos of the read its review used (any age: Invoice Reader dropped its 7-day limit, 2026-12-04).
    FDR = rebuilt from the report + the latest invoice review (kept for good), so it opens on the reception. */
 async function calFactura(i){
   const r=_admCal[i], sid=r&&r.session_id; if(!sid) return;
