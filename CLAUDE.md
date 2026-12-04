@@ -312,8 +312,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   (`openAcomodo`, state `ACO`, back = `acoVolver` → `renderRecepcion`).
 - **Inicio → Acomodo (Jose, 2026-12-04: usually an assembler puts away, not the receptor):** step 1 has a third button
   «Acomodo» under «O acomoda lo que ya se recibió» (shown when `hubsDe('acomodo')` = `acoHubOk` hubs exist) → Hub (pilot hubs only)
-  → «¿Quién acomoda?» (`receptorStepHtml(3, …)`, same Receptores list) → «¿Qué vas a acomodar?» (`acoIniLoad`/`acoIniHtml`,
-  `INI.aco`): supplier receptions closed in the last `ACO_HORAS`, pending first, «Por acomodar · n de m». Tap → `openRecepcion(info,
+  → «¿Quién acomoda?» (open answer, `#aco-nombre` → `acoIniNombre`; not the Receptores list: many assemblers, Jose; tap the
+  name to change it) → «¿Qué vas a acomodar?» (`acoIniLoad`/`acoIniHtml`, `INI.aco`): supplier receptions closed in the last
+  `ACO_HORAS`, pending first («Por acomodar · n de m»), then «Ya acomodadas» (white `.res-item.aco-fin` + teal tag «Acomodada»). Tap → `openRecepcion(info,
   'acomodo')`, which loads the report and opens Acomodo directly (no closed view, no invoice box). `ACO.desdeIni` → back «← Acomodo»
   / «Volver a la lista» return to Inicio (list reloaded); answers store the person picked (`ACO.quien` → event `receptor` and
   `detalle.quien`; `detalle.recibio` = the reception's receptor). The button in the closed view stays (quien = the receptor).

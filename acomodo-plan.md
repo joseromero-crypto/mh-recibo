@@ -93,7 +93,7 @@ Scan-first, same scanner input as Recibir (`processScan` debounce, camera, typed
 
 ### 3.4 Who
 ~~The receptor who received it puts it away (decided 2026-12-01).~~ **Changed 2026-12-04 (Jose):** it's usually an assembler.
-Inicio has its own «Acomodo» button → hub → «¿Quién acomoda?» → the supplier receptions still to put away (closed in the last
+Inicio has its own «Acomodo» button → hub → «¿Quién acomoda?» (typed name, not the Receptores list) → the supplier receptions still to put away (closed in the last
 24 h). The person picked is `quien`; the reception's receptor is kept as `recibio`. The button in the closed reception stays.
 
 ## 4. Data
