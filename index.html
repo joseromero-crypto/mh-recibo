@@ -4293,13 +4293,8 @@ async function verResumenCerrado(){
     openRecepcion(Object.assign({ ts:r[0].ts, fecha:r[0].fecha, hub:r[0].hub, area:r[0].area, receptor:r[0].receptor, session_id:r[0].session_id }, r[0].detalle), 'inicio');
   }catch(e){ toast('Sin conexión'); }
 }
-async function openRecepcion(info, from, opts={}){
-  const el=document.getElementById('recep-body');
-  document.getElementById('recep-title').textContent=`${hubName(info.hub||INI.hub)} · ${areaName(info.area||INI.area)}`;
-  document.getElementById('recep-back').onclick = from==='lista' ? ()=>openRecepciones(_recepPd) : from==='admin' ? openAdmin : from==='comercial' ? backComercial : recepBack;
-  document.getElementById('recep-back').textContent = from==='lista' ? '← Recepciones' : from==='admin' ? '← Admin' : from==='comercial' ? '← Comercial' : '← Inicio';
-  el.innerHTML='<div class="muted">Cargando reporte…</div>'; showScreen('screen-recepciones');
-  let csv=opts.csv; if(csv==null) try{ csv=await sbFetch(info.reporte); }catch(e){ el.innerHTML=`<div class="err-box">${isNetErr(e)?'Sin conexión.':'No se encontró el reporte.'} Intenta de nuevo.</div>`; return; }
+// A closed report's rows (Recepciones; the calendar's FDR reads the same rows without opening the reception)
+function rvParse(csv, info){
   const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true });
   const pdRep=(p.meta.fields||[]).includes('Pedido'); // supplier report (Phase 5 gives it its own Retool view)
   const rows=(p.data||[]).filter(r=>!pdRep || pickCol(r,'Estado')!==FAC_ESTADO_SIN_PEDIR).map((r,i)=>{ const g=n=>pickCol(r, n)||'';
@@ -4313,9 +4308,18 @@ async function openRecepcion(info, from, opts={}){
     return { i, producto:g('Producto'), barcode:g('Código de barras'), kgpz, pos, pasillo:(pos.split(/[-·\s]/)[0]||'').trim(), armado:g('Armado'),
       env:parseNum(g('Enviado')), rec:parseNum(g('Recibido')), dif:parseNum(g('Diferencia')), estado:info.parcial?'Entrega '+info.entrega:g('Estado'),
       acum:info.parcial?parseNum(g('Recibido acumulado')):null, corta:parseNum(g('Fecha corta'))||0, cad:g('Caducidad mínima'), dan:parseNum(g('Dañadas'))||0, notas:g('Notas (correcciones / confirmaciones)'), _n:normName(g('Producto')) }; });
+  return { rows, pdRep };
+}
+async function openRecepcion(info, from, opts={}){
+  const el=document.getElementById('recep-body');
+  document.getElementById('recep-title').textContent=`${hubName(info.hub||INI.hub)} · ${areaName(info.area||INI.area)}`;
+  document.getElementById('recep-back').onclick = from==='lista' ? ()=>openRecepciones(_recepPd) : from==='admin' ? openAdmin : from==='comercial' ? backComercial : recepBack;
+  document.getElementById('recep-back').textContent = from==='lista' ? '← Recepciones' : from==='admin' ? '← Admin' : from==='comercial' ? '← Comercial' : '← Inicio';
+  el.innerHTML='<div class="muted">Cargando reporte…</div>'; showScreen('screen-recepciones');
+  let csv=opts.csv; if(csv==null) try{ csv=await sbFetch(info.reporte); }catch(e){ el.innerHTML=`<div class="err-box">${isNetErr(e)?'Sin conexión.':'No se encontró el reporte.'} Intenta de nuevo.</div>`; return; }
+  const { rows, pdRep }=rvParse(csv, info);
   let ticks=new Set(); try{ ticks=new Set(JSON.parse(localStorage.getItem('mr_ticks_'+info.reporte)||'[]')); }catch(_){}
   RV={ info, rows, csv, ticks, pd:pdRep, from, corr:null, corrBusy:false, f:{ q:'', vista:info.parcial?'todos':pdRep?'llego':rows.some(r=>!r.pns && rvDistinto(r))?'dif':'igual', solo:'', estado:'', kgpz:'', pasillo:'', sort:'archivo' } };
-  if(opts.fdrAviso) RV.fdrAviso=true; // opened by the calendar's FDR button: say so when nothing goes back
   FACV=null;
   if(from==='acomodo'){ openAcomodo(); return; } // Inicio → Acomodo: no closed view, no invoice box
   renderRecepcion();
@@ -4820,7 +4824,7 @@ const FDR_FILAS=15; // the form's rows; blank ones are for anything added by han
 // Global rule (Jose, 2026-11-24): everything charged and not into our system goes on the form — declined, never arrived, above
 // the OC, or not ordered (fdrPartes: facturado − recibido, line by line). What the invoice doesn't charge is never on it: a
 // driver's mistake goes back on the truck with no form. No invoice review yet: rejections only.
-function fdrFac(){ const d=RV && RV.fdrFac; return d && !d.manual ? d : null; }
+function fdrFac(ctx=RV){ const d=ctx && ctx.fdrFac; return d && !d.manual ? d : null; }
 function fdrNs(d, r){
   const ks=new Set([facNormCode(r.barcode||''), facNormCode(codeKey(r.barcode||''))].filter(Boolean)), nm=normName(r.producto||'');
   return (d.no_solicitados||[]).find(n=>(n.codigos||[]).some(k=>ks.has(facNormCode(k))) || (nm && normName(n.producto||'')===nm)) || null;
@@ -4875,7 +4879,6 @@ async function fdrPrep(abrir){
   if(RV!==R) return;
   R.fdrFac=d; fdrBtn();
   if(abrir && fdrItems(R.rows).length) fdrAbrir();
-  else if(abrir && R.fdrAviso) toast('Nada que devolver en esta recepción');
 }
 function fdrBtn(){ const el=document.getElementById('fdr-btn'); if(el && RV) el.innerHTML=fdrBtnHtml(); }
 // Always next to «Mensaje para Slack»; off while the review loads or when the invoice charges nothing that goes back
@@ -4884,13 +4887,14 @@ function fdrBtnHtml(){
   return `<button class="btn btn-secondary btn-block" style="margin-bottom:8px" ${n?'':'disabled'} onclick="fdrAbrir()">Formato de devolución${n?` · ${n} producto${n===1?'':'s'}`:listo?' · nada que devolver':''}</button>`;
 }
 function fdrFecha(ymd){ const [y,m,d]=String(ymd).split('-').map(Number); return m?`${d} de ${MESES[m-1]} de ${y}`:String(ymd||''); }
-async function fdrAbrir(){
-  if(!RV || !RV.pd) return;
-  const I=RV.info, items=fdrItems(RV.rows), sinFac=!fdrFac();
+// ctx = { info, rows, csv, fdrFac }: the open reception (RV) or, from the calendar, one loaded by calDocs without opening it
+async function fdrAbrir(ctx=RV){
+  if(!ctx || !ctx.pd) return;
+  const I=ctx.info, items=fdrItems(ctx.rows, fdrFac(ctx)), sinFac=!fdrFac(ctx);
   if(!items.length){ toast('Nada que devolver en esta recepción'); return; }
   const skuDe=new Map();
   if(I.envio) try{ const env=JSON.parse(await sbFetch(I.envio)); for(const l of env.lines||[]) if(l.sku_marca) skuDe.set(l.sku_key, l.sku_marca); }catch(_){} // offline: the column stays blank
-  let folio=''; try{ const p=Papa.parse(stripBOM(RV.csv), { header:true, skipEmptyLines:true }); for(const r of p.data||[]){ folio=pickCol(r,'Folio factura')||''; if(folio) break; } }catch(_){}
+  let folio=''; try{ const p=Papa.parse(stripBOM(ctx.csv), { header:true, skipEmptyLines:true }); for(const r of p.data||[]){ folio=pickCol(r,'Folio factura')||''; if(folio) break; } }catch(_){}
   const e=escapeHtml, u=(v, w)=>`<span class="fdr-u"${w?` style="min-width:${w}px"`:''}>${e(v)}</span>`;
   const fila=x=>`<tr><td>${x?e(skuDe.get(rvSkuOf(x.r))||''):''}</td><td>${x?e(x.r.producto):''}</td><td>${x?e(x.r.barcode||''):''}</td><td class="n">${x?e(x.cant):''}</td><td>${x?e(x.motivo):''}</td><td>${x?e(x.obs):''}</td></tr>`;
   const filas=items.map(fila).join('')+Array.from({ length:Math.max(0, FDR_FILAS-items.length) }, ()=>fila(null)).join('');
@@ -6206,25 +6210,39 @@ function admCalVer(i, m='admin'){
     ${r.aco?`<div style="font-size:13px;margin-top:6px">${acoTxt(r.aco, true)}</div>`:''}
     ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
     ${c?'':`<div class="muted" style="font-size:12px;margin-top:4px" id="cal-avance">Cargando avance…</div>`}
-    ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${c&&isPdArea(r.area)?`<button class="btn btn-secondary" onclick="calFactura(${i})">Factura</button><button class="btn btn-secondary" onclick="calFdr(${i},'${m}')">FDR</button>`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
+    ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${c&&isPdArea(r.area)?`${calDocsBtns(r, i)}`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
     ${!c&&m==='admin'?`<div class="btns"><button class="btn btn-danger" id="cal-borrar" onclick="admCalBorrar(${i})">Borrar recepción</button></div>`:''}</div>`;
   if(!c) admCalAvance(r, m);
+  else if(isPdArea(r.area) && !r.docs) calDocs(i);
 }
-/* Supplier reception (Comercial asked, 2026-12-04): the invoice photos and the return form straight from the bar.
-   Factura = the photos of the read its review used (any age: Invoice Reader dropped its 7-day limit, 2026-12-04).
-   FDR = rebuilt from the report + the latest invoice review (kept for good), so it opens on the reception. */
-async function calFactura(i){
-  const r=_admCal[i], sid=r&&r.session_id; if(!sid) return;
-  let ev; try{ ev=await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.factura&select=detalle&order=id.desc&limit=20`); }
-  catch(e){ toast(isNetErr(e)?'Sin conexión: no se pudo buscar la factura':e.message); return; }
-  const d=(ev.find(e=>e.detalle && e.detalle.read_id && e.detalle.fase!=='inicio') || ev.find(e=>e.detalle && e.detalle.read_id) || {}).detalle;
-  if(!d){ toast(ev.some(e=>e.detalle && e.detalle.manual)?'Se comparó a mano: no hay foto de la factura':'Esta recepción no tiene foto de factura'); return; }
-  facVerFoto(d.read_id, sid);
+/* Supplier reception (Comercial asked, 2026-12-04): «Factura» and «FDR» next to «Ver», both as pop-ups over the calendar.
+   calDocs loads once per bar (r.docs): the invoice events (Factura = photos of the read the latest review used; any age) and
+   the report, so the FDR is built here (fdrAbrir(ctx)) without opening the reception. Grey while loading or when there's
+   nothing (no photo / nothing goes back). */
+function calDocsBtns(r, i){
+  const D=r.docs, cargando=!D, fac=D&&D.readId, n=D&&D.ctx?new Set(fdrItems(D.ctx.rows, fdrFac(D.ctx)).map(x=>rvSkuOf(x.r))).size:0;
+  const t=(on, label, why)=>on?'':` disabled title="${escapeHtml(cargando?'Cargando…':why)}"`;
+  return `<span id="cal-docs-${i}" style="display:contents"><button class="btn btn-secondary"${t(fac,'','Sin foto de factura')} onclick="calFactura(${i})">Factura</button>`
+    +`<button class="btn btn-secondary"${t(n,'','Nada que devolver')} onclick="calFdr(${i})">FDR${n?' · '+n:''}</button></span>`
+    +(D&&D.error?`<div class="muted" style="font-size:12px;width:100%">${escapeHtml(D.error)}</div>`:'');
 }
-function calFdr(i, m){
-  const r=_admCal[i]; if(!r || !r.cerrada) return;
-  openRecepcion(Object.assign({ envio:r.envio }, r.cerrada), m, { fdr:true, fdrAviso:true });
+async function calDocs(i){
+  const r=_admCal[i], c=r&&r.cerrada; if(!c) return;
+  const D={ readId:null, ctx:null, error:'' };
+  try{
+    const [ev, csv]=await Promise.all([
+      pgSelect('rec_events', `session_id=eq.${encodeURIComponent(r.session_id)}&tipo=eq.factura&select=detalle&order=id.desc&limit=20`),
+      c.reporte?sbFetch(c.reporte):Promise.resolve('')]);
+    const conFoto=ev.find(e=>e.detalle && e.detalle.read_id && e.detalle.fase!=='inicio') || ev.find(e=>e.detalle && e.detalle.read_id);
+    D.readId=conFoto?conFoto.detalle.read_id:null;
+    if(csv){ const { rows, pdRep }=rvParse(csv, c);
+      D.ctx={ info:Object.assign({ envio:r.envio }, c), rows, csv, pd:pdRep, fdrFac:ev.length?ev[0].detalle:null }; } // same review fdrPrep uses
+  }catch(e){ D.error=isNetErr(e)?'Sin conexión: no se pudo cargar la factura ni el FDR.':'No se pudo cargar la factura ni el FDR.'; }
+  r.docs=D;
+  const el=document.getElementById('cal-docs-'+i); if(el) el.outerHTML=calDocsBtns(r, i);
 }
+function calFactura(i){ const r=_admCal[i]; if(r && r.docs && r.docs.readId) facVerFoto(r.docs.readId, r.session_id); }
+function calFdr(i){ const r=_admCal[i]; if(r && r.docs && r.docs.ctx) fdrAbrir(r.docs.ctx); }
 /* Open reception: how far the count went (products scanned of the envío, last scan). Blind count doesn't apply here:
    Admin and Comercial only. A wrong/old click (another bar opened meanwhile) is ignored. */
 async function admCalAvance(r, m){

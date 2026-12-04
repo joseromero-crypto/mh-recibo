@@ -359,10 +359,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   check `rvSoloVer()`.
 
 - **Factura / FDR from the calendar (2026-12-04, comercial)** — a closed supplier bar's detail (Admin and Comercial) has
-  «Factura» and «FDR» next to «Ver». `calFactura` = photos of the read the latest invoice review used (`facVerFoto(id, sid)`;
-  any age: Invoice Reader's `photos` dropped its 7-day limit the same day, Jose deploys it). `calFdr` = `openRecepcion(…, {fdr:true, fdrAviso:true})`: the form is rebuilt from the report + latest
-  `factura` event (both kept for good), toast when nothing goes back. Download: «Descargar» under each photo in the pop-up (`facDescargarFoto` fetches the signed link as a blob,
-  `factura_{hub}_{proveedor}_{fecha}[_pN].jpg` by `facFotoNombre`; fallback Supabase `?download=`); FDR = Imprimir → PDF.
+  «Factura» and «FDR · n» next to «Ver», both pop-ups over the calendar (never open the reception). `calDocs(i)` loads once
+  per bar (`r.docs`): the `factura` events + the report (`rvParse`, shared with `openRecepcion`); `calDocsBtns` greys them
+  while loading and when there's no photo / nothing goes back. Factura = `facVerFoto(read_id, sid)` (photos of any age since
+  Invoice Reader dropped its 7-day limit, 2026-12-04). FDR = `fdrAbrir(ctx)` with ctx `{info, rows, csv, pd, fdrFac}` (default
+  RV), same latest review as `fdrPrep`. Download: «Descargar» under each photo (`facDescargarFoto`: signed link fetched as a
+  blob, `factura_{hub}_{proveedor}_{fecha}[_pN].jpg` by `facFotoNombre`; fallback Supabase `?download=`); FDR = Imprimir → PDF.
 
 - **Códigos (phase 2, 2026-11-25; comercial-plan §3a)** — same in Admin and Comercial (`admCodigos` → `codRender`). Each
   row (product + scanned code) proposes the Retool fix **SKU Calii → código del producto físico**. `skuCalii`: Masterview
