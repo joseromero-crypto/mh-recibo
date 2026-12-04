@@ -99,6 +99,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   orden». `pdReleerRecepcion(extraKey)` re-reads the same OCs (`&fresh=1`); a change (or «Agregar a esta recepción»
   for another open OC of the supplier, `S.pdOtras`) writes a new snapshot in the same session + `reemplazo`
   {orden_releida:true}. `pdBuildEnvio` is shared with Empezar. `tempLabel`: ≥15 °C = Ambiente (the sheet says 24 for bread).
+- **Contactos always visible (2026-12-04, Jose)** — names only, from the order: Inicio's supplier panel (line above
+  «Empezar recepción», and in the open-reception card), Recibir's person icon in the top bar (`#rec-ct`, pd receptions only →
+  sheet «Contactos de la orden», `pdContactosAbrir`, reads `S.envio.orden`) and the closed PD view's info card (`I.comercial`/
+  `I.comprador` from `cerrar`). `pdContactoLinea(o)`; no comercial → the abastecimiento channel. The warnings keep naming them.
 - `pdLeerOrden(extraKey)` (re-read → `{data, cambio}` or `{gone}`) + `pdAplicarOrden` (snapshot + `reemplazo`) are shared by
   «Volver a leer la orden» and Cerrar. No «Cerrar entrega parcial» on pd receptions.
 - Resumen y cierre (`renderResumen`/`cerrarRecepcion` hand off to `pdRenderResumen`/`pdCerrar` when `isPd()`). `pdRows()` →

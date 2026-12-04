@@ -136,6 +136,12 @@ h2{font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:
 .rec-sub b{color:var(--c-ink);font-variant-numeric:tabular-nums}
 .progress{height:6px;background:var(--c-surface);border-radius:3px;overflow:hidden}
 .progress>div{height:100%;background:var(--c-teal);width:0;transition:width .3s}
+.head-ct{width:40px;height:40px;flex-shrink:0;border:none;background:var(--c-surface);color:var(--c-ink);border-radius:var(--r-pill);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.pd-contacto{font-size:13px;color:var(--c-muted);line-height:1.5}
+.pd-contacto b{color:var(--c-ink);font-weight:700}
+.pd-ct-row{padding:14px 2px;border-bottom:1.5px solid var(--c-line)}
+.pd-ct-row .muted{font-size:13px}
+.pd-ct-row b{font-size:18px;font-weight:800}
 .net-badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:var(--r-pill);white-space:nowrap}
 .net-badge.ok{background:var(--c-teal-light);color:var(--c-teal-dark)}
 .net-badge.pend{background:var(--c-ink);color:var(--c-white)}
@@ -502,6 +508,7 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
     <div class="rec-head-top">
       <button class="back" onclick="leaveRecibir()">← Inicio</button>
       <div class="rec-title"><b id="rec-hub"></b> · <span id="rec-area"></span></div>
+      <button class="head-ct" id="rec-ct" style="display:none" onclick="pdContactosAbrir()" title="Contactos de la orden" aria-label="Contactos de la orden"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></button>
       <span class="net-badge" id="net-badge"></span>
     </div>
     <div class="rec-sub"><span id="rec-progress"></span><span id="rec-receptor"></span></div>
@@ -1647,6 +1654,23 @@ function pdContactoFrom({ comercial, comprador }){
     : `contacta al equipo comercial en el canal de abastecimiento en Slack${comp?` o a <b>${escapeHtml(comp)}</b> (compras)`:''}`;
   return { txt, links:'' };
 }
+// «Comercial: Ana · Compras: Luis», always visible (Jose, 2026-12-04): Inicio's supplier panel and the closed view.
+// Names only; no comercial → the abastecimiento channel, as in pdContactoFrom. '' when the order names nobody.
+function pdContactoLinea(o){
+  const c=o&&o.comercial, b=o&&o.comprador; if(!c && !b) return '';
+  return `Comercial: <b>${c?escapeHtml(c):'canal de abastecimiento en Slack'}</b>${b && !sameName(b, c||'')?` · Compras: <b>${escapeHtml(NOMBRE_TITLE(b))}</b>`:''}`;
+}
+// Recibir's contacts button (supplier receptions only): who to call about this order, from the envío snapshot.
+function pdContactosAbrir(){
+  const o=S.envio&&S.envio.orden; if(!o) return;
+  const c=o.comercial, b=o.comprador;
+  const ocs=(o.ocs||[]).map(x=>x.num_oc?'OC '+escapeHtml(x.num_oc):pdFechaLabel(x.fecha_entrega)).join(', ');
+  const fila=(rol, nombre, nota)=>`<div class="pd-ct-row"><div class="muted">${rol}</div>${nombre?`<b>${escapeHtml(nombre)}</b>`:`<div>${nota}</div>`}</div>`;
+  openSheet('Contactos de la orden', `<div class="info-card"><b>${escapeHtml(o.proveedor||areaName(S.area))}</b>${ocs?`<div class="muted" style="font-size:13px">${ocs}</div>`:''}</div>
+    <div class="muted" style="font-size:13px">Si la orden no corresponde a lo que llegó, o tienes una duda del pedido, contacta a:</div>
+    ${fila('Comercial', c, 'La orden no trae el nombre: escribe al equipo comercial en el canal de abastecimiento en Slack.')}
+    ${b && !sameName(b, c||'')?fila('Compras', NOMBRE_TITLE(b)):!b?fila('Compras', '', 'La orden no trae el nombre.'):''}`);
+}
 function pdStepHtml(){
   const P=INI.pd;
   if(P===undefined) return `<div class="muted">Leyendo las órdenes de proveedor…</div>`;
@@ -1708,7 +1732,7 @@ function pdPanelHtml(){
   if(a.data && !a.closed){
     const d=a.data;
     return h+`<div class="info-card"><b>Recepción abierta</b> desde ${d.session_fecha===t?'hoy':'el '+fechaLarga(d.session_fecha)}, ${localHM(new Date(d.uploadedAt))}${d.receptor?' · '+escapeHtml(d.receptor):''}
-        <div class="muted" style="font-size:13px;margin-top:2px">${d.stats.lineas} productos · ${(d.orden&&d.orden.ocs||[]).map(o=>o.num_oc?'OC '+escapeHtml(o.num_oc):pdFechaLabel(o.fecha_entrega)).join(', ')}</div></div>
+        <div class="muted" style="font-size:13px;margin-top:2px">${d.stats.lineas} productos · ${(d.orden&&d.orden.ocs||[]).map(o=>o.num_oc?'OC '+escapeHtml(o.num_oc):pdFechaLabel(o.fecha_entrega)).join(', ')}</div>${pdContactoLinea(d.orden)?`<div class="pd-contacto" style="margin-top:2px">${pdContactoLinea(d.orden)}</div>`:''}</div>
       <div class="stack"><button class="btn btn-primary btn-block" onclick="continuarRecepcion()">Continuar recepción</button></div>
       ${a.offline?'':`<button class="link-btn" style="color:var(--red)" onclick="borrarEnvio()">Borrar esta recepción</button>`}`;
   }
@@ -1732,6 +1756,8 @@ function pdPanelHtml(){
     const o=pend[0];
     h+=`<div class="info-card" style="margin-bottom:8px"><b>${o.num_oc?'OC '+escapeHtml(o.num_oc):'Orden'}</b> · ${o.lineas.length} producto${o.lineas.length===1?'':'s'}<div class="muted" style="font-size:13px">${pdFechaLabel(o.fecha_entrega)}</div></div>`;
   }
+  const ct=pdContactoLinea(pdContactos(prov));
+  if(ct) h+=`<div class="pd-contacto" style="margin:0 2px 10px">${ct}</div>`;
   const sel=pend.filter(o=>INI.ocSel.has(pdKey(o)));
   const fechas=[...new Set(sel.map(o=>o.fecha_entrega))].filter(f=>f!==t).sort();
   // §3.4 — early or late is fine, but say so (inline, not a modal)
@@ -2194,6 +2220,7 @@ function openRecibir(data, opts={}){
   document.getElementById('rec-hub').textContent=hubName(S.hub);
   document.getElementById('rec-area').textContent=areaName(S.area);
   document.getElementById('rec-receptor').textContent=S.receptor;
+  document.getElementById('rec-ct').style.display=isPd()?'':'none';
   showScreen('screen-recibir');
   renderRecibir(); focusScan();
   loadSorting(S.hub).then(()=>{ buildCatalog(); renderRecibir(); });
@@ -4809,7 +4836,7 @@ function pdRecepcionHead(I){
   const regr=pdRegresar(RV.rows), dev=RV.rows.filter(r=>!r.pns && (r.exc>0||r.excFlag||r.rech>0)).length, fal=RV.rows.filter(r=>r.falt>0).length;
   return `<h2>${escapeHtml(I.proveedor||areaName(I.area))} · ${fechaLarga(I.fecha)}</h2>
     <div class="info-card">${I.num_oc&&I.num_oc.length?'OC '+escapeHtml(I.num_oc.join(', '))+'<br>':''}Cerrada ${localDateStr(new Date(I.ts))!==I.fecha?'el '+fechaLarga(localDateStr(new Date(I.ts)))+' ':''}a las ${localHM(new Date(I.ts))} por ${escapeHtml((I.receptores||[I.receptor]).join(', '))}<br>
-      ${I.lineas||0} productos en la orden · ${I.diferencias?`<b style="color:var(--orange)">${I.diferencias} con diferencia</b>`:'sin diferencias'}${dev?` · ${dev} con devolución`:''}${fal?` · ${fal} con faltante`:''}${I.no_solicitados?` · ${I.no_solicitados} no solicitado(s)`:''}</div>
+      ${I.lineas||0} productos en la orden · ${I.diferencias?`<b style="color:var(--orange)">${I.diferencias} con diferencia</b>`:'sin diferencias'}${dev?` · ${dev} con devolución`:''}${fal?` · ${fal} con faltante`:''}${I.no_solicitados?` · ${I.no_solicitados} no solicitado(s)`:''}${pdContactoLinea(I)?`<div class="pd-contacto" style="margin-top:4px">${pdContactoLinea(I)}</div>`:''}</div>
     <div class="note">Registra en el sistema el <b>Recibido</b> de cada producto: es lo que se factura. Lo devuelto y lo que no llegó ya está descontado.</div>
     ${regr.length?`<div class="fac-act"><h3>Regresar al proveedor · ${regr.length}</h3><div class="fac-act-sub">Va de vuelta en el camión.</div>${pdRegresarHtml(regr)}</div>`:''}`;
 }
