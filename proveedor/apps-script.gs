@@ -484,14 +484,21 @@ function libro_(id, nombres) {
   }
   throw new Error('Lecturas desfasadas: ' + mal + ' (¿alguien pegaba o movía filas?). No se guardó nada.');
 }
-// First sheet row (1-based) where the two reads disagree, or 0 when they line up.
+// First sheet row (1-based) where the two reads disagree, or 0 when they line up. Someone typing in a cell or adding rows at
+// the bottom between the reads changes a row or two: harmless. A paste or a row moved shifts every row below it: flagged
+// once DESFASE_FILAS rows disagree.
+const DESFASE_FILAS = 3;
 function desfase_(v, d) {
-  if (v.length !== d.length) return Math.min(v.length, d.length) + 1;
-  for (let i = 0; i < v.length; i++) {
+  let malas = 0, primera = 0;
+  for (let i = 0; i < Math.min(v.length, d.length); i++) {
     const a = v[i] || [], b = d[i] || [];
-    for (let j = 0; j < a.length; j++) if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) return i + 1;
+    for (let j = 0; j < a.length; j++) {
+      if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) {
+        malas++; if (!primera) primera = i + 1; break;
+      }
+    }
   }
-  return 0;
+  return malas >= DESFASE_FILAS ? primera : 0;
 }
 function tabla_(libro, nombre, need) {
   const t = libro.tabs[nombre];
