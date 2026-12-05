@@ -299,7 +299,7 @@ function diagnosticoResumen() {
   for (let i = 0; i < Math.min(V.length, D.length) && n < 5; i++) {
     const a = V[i] || [], b = D[i] || [];
     for (let j = 0; j < a.length; j++) {
-      if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) {
+      if (difiere_(a[j], b[j])) {
         console.log('Difiere fila ' + (i + 1) + ', columna ' + (j + 1) + ': crudo ' + JSON.stringify(a[j]) + ' · texto ' + JSON.stringify(b[j]));
         n++; break;
       }
@@ -508,12 +508,17 @@ function libro_(id, nombres) {
 // the bottom between the reads changes a row or two: harmless. A paste or a row moved shifts every row below it: flagged
 // once DESFASE_FILAS rows disagree.
 const DESFASE_FILAS = 3;
+// A text cell displays as itself. Formula errors don't: raw «#N/A (Did not find value '' in VLOOKUP evaluation.)», shown «#N/A».
+function difiere_(crudo, texto) {
+  if (typeof crudo !== 'string' || crudo === '' || /^#[A-Z0-9\/!?]+/.test(crudo)) return false;
+  return crudo !== (texto == null ? '' : String(texto));
+}
 function desfase_(v, d) {
   let malas = 0, primera = 0;
   for (let i = 0; i < Math.min(v.length, d.length); i++) {
     const a = v[i] || [], b = d[i] || [];
     for (let j = 0; j < a.length; j++) {
-      if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) {
+      if (difiere_(a[j], b[j])) {
         malas++; if (!primera) primera = i + 1; break;
       }
     }
