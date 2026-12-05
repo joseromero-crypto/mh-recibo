@@ -287,6 +287,26 @@ function refrescarEntradas() {
   entradasTodo_(secret);
   PropertiesService.getScriptProperties().setProperty('entradas_ts', String(Date.now()));
 }
+// Read-only: where do the two reads of «Resumen» disagree? Logs sizes, the header row of each and the first rows that differ.
+function diagnosticoResumen() {
+  const rango = ["'" + TABS.resumen + "'"];
+  const v = Sheets.Spreadsheets.Values.batchGet(MASTER, { ranges: rango, valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' }).valueRanges[0];
+  const d = Sheets.Spreadsheets.Values.batchGet(MASTER, { ranges: rango, valueRenderOption: 'FORMATTED_VALUE' }).valueRanges[0];
+  const V = v.values || [], D = d.values || [];
+  console.log('Rango crudo: ' + v.range + ' · ' + V.length + ' filas | Rango texto: ' + d.range + ' · ' + D.length + ' filas');
+  for (let i = 0; i < 3; i++) console.log('Fila ' + (i + 1) + ' crudo: ' + JSON.stringify((V[i] || []).slice(0, 12)) + '\n        texto: ' + JSON.stringify((D[i] || []).slice(0, 12)));
+  let n = 0;
+  for (let i = 0; i < Math.min(V.length, D.length) && n < 5; i++) {
+    const a = V[i] || [], b = D[i] || [];
+    for (let j = 0; j < a.length; j++) {
+      if (typeof a[j] === 'string' && a[j] !== '' && a[j] !== (b[j] == null ? '' : String(b[j]))) {
+        console.log('Difiere fila ' + (i + 1) + ', columna ' + (j + 1) + ': crudo ' + JSON.stringify(a[j]) + ' · texto ' + JSON.stringify(b[j]));
+        n++; break;
+      }
+    }
+  }
+  console.log(n ? 'Primeras ' + n + ' filas distintas arriba.' : 'Las dos lecturas coinciden.');
+}
 function probarEntradas() {
   const d = parsearEntradas_(libro_(MASTER, [TABS.resumen]));
   Object.keys(d).forEach(slug => {
