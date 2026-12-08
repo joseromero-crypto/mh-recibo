@@ -3935,7 +3935,7 @@ function pdFinAbrir(){
   S.pdTab='scan'; S.pdEdit=S.pdForm=S.pdPackRech=null;
   S.pdFinSkus=pdRows().filter(r=>r.pend).map(r=>r.sku);
   if(FAC[S.session.id]) facRefresh(S.session.id);
-  openSheet('Terminar recepción', '<div id="pd-fin"></div>');
+  openSheet(isRp()?'Terminar reposición':'Terminar recepción', '<div id="pd-fin"></div>');
   document.getElementById('sheet-back').textContent='← Seguir revisando';
   document.getElementById('sheet-body').scrollTop=0;
   document.activeElement && document.activeElement.blur && document.activeElement.blur();
