@@ -462,10 +462,15 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
 .fdr-t td{height:30px}
 .fdr-t tr{page-break-inside:avoid}
 .fdr-t .n{white-space:nowrap}
-.fdr-firmas{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:54px;text-align:center;font-size:12px;page-break-inside:avoid}
+.fdr-firmas{display:grid;grid-template-columns:1fr 1fr;gap:20px 48px;margin-top:60px;padding:64px 20px 14px;border:1px solid #111;text-align:center;font-size:12px;page-break-inside:avoid}
+.fdr-id{grid-column:1/-1;border-top:1px solid #111;padding-top:10px}
+.fdr-id:empty{display:none}
+.fdr-id img{display:block;margin:6px auto 0;max-width:100%;max-height:220px}
+.fdr-idq{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fdr-idq .btn{flex:0 0 auto;width:auto;background:var(--c-white)}
 .fdr-linea{border-top:1px solid #111;margin:0 12px 4px}
 .fdr-nombre{margin-top:6px;color:#555}
-@media (max-width:600px){ .fdr-page{padding:20px 12px;font-size:12px} .fdr-t{font-size:9.5px} .fdr-t th,.fdr-t td{padding:3px} .fdr-logo{width:90px} .fdr-u{min-width:90px} .fdr-firmas{gap:20px} }
+@media (max-width:600px){ .fdr-page{padding:20px 12px;font-size:12px} .fdr-t{font-size:9.5px} .fdr-t th,.fdr-t td{padding:3px} .fdr-logo{width:90px} .fdr-u{min-width:90px} .fdr-firmas{gap:16px 20px;padding:56px 10px 10px} }
 @media print{
   @page{size:letter;margin:12mm 14mm}
   body.fdr-print{background:#fff;min-height:0}
@@ -3197,7 +3202,7 @@ const PD_MARCA={ completo:'Completo', faltante:'Faltante', excedente:'Excedente'
    ask the exact weight and Recibido = that weight. Above the OC up to PD_KG_EXC is accepted; beyond it the receptor returns
    what passes OC × (1 + PD_KG_EXC) («Ya separé»). Stored on the marca: llegaron (weight), tolerancia, devolver. Pending
    comercial/compras' final number: change PD_KG_EXC only (old answers keep their own `tolerancia`). */
-const PD_KG_EXC=0.10;
+const PD_KG_EXC=0.15;
 const pdKgLim=(T, tol)=>round2(T*(1+(tol!=null?Number(tol):PD_KG_EXC)));
 function pdMarcas(){ const m=new Map(); for(const e of S.events) if(e.tipo==='confirmacion' && e.detalle && e.detalle.marca) m.set(e.sku_key, e); return m; }
 function pdBRows(){
@@ -4876,7 +4881,11 @@ function pdRecepcionHead(I){
    by hand. SKU Proveedor = the OC line's sku_marca (envío snapshot). Facturado sin pedir never arrived: not here. ── */
 const FDR_EMPRESA=['Calii-Market, SAPI de CV', 'Av. Lázaro Cárdenas 1007-502', 'Residencial Santa Bárbara 1er sec 66266', 'San Pedro Garza García N.L. México'];
 const FDR_LOGO='data:image/png;base64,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';
-const FDR_FILAS=15; // the form's rows; blank ones are for anything added by hand
+// Rows (2026-12-08, Jose): only the products that go back, so a short return fits one page; the signature box follows the
+// list. Blank rows only for the products to check by hand (kg / unread quantity), to write them in.
+// ID photo of the supplier (same day): asked when the form opens, printed inside the signature box. Held in memory only
+// (an object URL), never uploaded: it is personal data and the app has no private storage for it.
+let FDR_ID=null;
 // Global rule (Jose, 2026-11-24): everything charged and not into our system goes on the form — declined, never arrived, above
 // the OC, or not ordered (fdrPartes: facturado − recibido, line by line). What the invoice doesn't charge is never on it: a
 // driver's mistake goes back on the truck with no form. No invoice review yet: rejections only.
@@ -4953,12 +4962,12 @@ async function fdrAbrir(ctx=RV){
   let folio=''; try{ const p=Papa.parse(stripBOM(ctx.csv), { header:true, skipEmptyLines:true }); for(const r of p.data||[]){ folio=pickCol(r,'Folio factura')||''; if(folio) break; } }catch(_){}
   const e=escapeHtml, u=(v, w)=>`<span class="fdr-u"${w?` style="min-width:${w}px"`:''}>${e(v)}</span>`;
   const fila=x=>`<tr><td>${x?e(skuDe.get(rvSkuOf(x.r))||''):''}</td><td>${x?e(x.r.producto):''}</td><td>${x?e(x.r.barcode||''):''}</td><td class="n">${x?e(x.cant):''}</td><td>${x?e(x.motivo):''}</td><td>${x?e(x.obs):''}</td></tr>`;
-  const filas=items.map(fila).join('')+Array.from({ length:Math.max(0, FDR_FILAS-items.length) }, ()=>fila(null)).join('');
+  const filas=items.map(fila).join('')+Array.from({ length:fdrAMano().length }, ()=>fila(null)).join('');
   const hoy=localDateStr(I.ts?new Date(I.ts):serverNow());
   const ref=[folio?`Factura: <b>${e(folio)}</b>`:'Factura: '+u('', 120), I.num_oc&&I.num_oc.length?`Orden de compra: <b>${e(I.num_oc.join(', '))}</b>`:'', `Entrega: <b>${e(fdrFecha(I.fecha))}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ');
   fdrCerrar();
   document.body.insertAdjacentHTML('beforeend', `<div id="fdr" class="fdr-wrap" role="dialog" aria-label="Formato de devolución">
-    <div class="fdr-bar"><button class="btn btn-secondary" onclick="fdrCerrar()">Cerrar</button><button class="btn btn-primary" onclick="fdrImprimir()">Imprimir</button></div>${sinFac?`<div class="note fdr-nota">Aún no se revisa la factura: solo van los rechazos. Lo que la factura cobre de más, sin pedir o que no llegó se agrega al revisarla; vuelve a abrir el formato desde la recepción.</div>`:''}${fdrAMano().length?`<div class="note fdr-nota">Revisa a mano (kg o cantidad sin leer): ${e(fdrAMano().map(x=>x.producto).join(', '))}. Si la factura cobra más de lo recibido, agrégalo en un renglón vacío.</div>`:''}
+    <div class="fdr-bar"><button class="btn btn-secondary" onclick="fdrCerrar()">Cerrar</button><button class="btn btn-primary" onclick="fdrImprimir()">Imprimir</button></div><div class="note fdr-nota fdr-idq" id="fdr-idq"></div>${sinFac?`<div class="note fdr-nota">Aún no se revisa la factura: solo van los rechazos. Lo que la factura cobre de más, sin pedir o que no llegó se agrega al revisarla; vuelve a abrir el formato desde la recepción.</div>`:''}${fdrAMano().length?`<div class="note fdr-nota">Revisa a mano (kg o cantidad sin leer): ${e(fdrAMano().map(x=>x.producto).join(', '))}. Si la factura cobra más de lo recibido, agrégalo en un renglón vacío.</div>`:''}
     <div class="fdr-page">
       <div class="fdr-top"><div><div class="fdr-emp">${e(FDR_EMPRESA[0])}</div><div class="fdr-dir">${FDR_EMPRESA.slice(1).map(e).join('<br>')}</div></div><img class="fdr-logo" src="${FDR_LOGO}" alt="Calii"></div>
       <p>Estimado proveedor ${u(I.proveedor||areaName(I.area), 200)},</p>
@@ -4968,11 +4977,27 @@ async function fdrAbrir(ctx=RV){
         <tbody>${filas}</tbody></table>
       <p>Departamento de Calidad y Recibo, Calii-Market MH/CH ${u(hubName(I.hub), 180)}</p>
       <div class="fdr-firmas"><div><div class="fdr-linea"></div>Calii<br>(Nombre y firma)<div class="fdr-nombre">${e((I.receptores||[I.receptor]).filter(Boolean).join(', '))}</div></div>
-        <div><div class="fdr-linea"></div>Proveedor<br>(Nombre y firma)</div></div>
+        <div><div class="fdr-linea"></div>Proveedor<br>(Nombre y firma)</div><div class="fdr-id" id="fdr-id"></div></div>
     </div></div>`);
+  fdrIdPintar();
 }
+// The bar above the sheet asks for the photo (screen only); the sheet shows it under the signatures
+function fdrIdPintar(){
+  const q=document.getElementById('fdr-idq'), box=document.getElementById('fdr-id'); if(!q || !box) return;
+  const inp=`<input type="file" accept="image/*" capture="environment" hidden onchange="fdrIdFoto(this)">`;
+  q.innerHTML=FDR_ID
+    ? `<span style="flex:1 1 200px">Identificación del proveedor agregada al formato. No se guarda en la app: solo va en lo que imprimas.</span><label class="btn btn-secondary">Cambiar foto${inp}</label><button class="btn btn-secondary" onclick="fdrIdQuitar()">Quitar</button>`
+    : `<span style="flex:1 1 200px"><b>Foto de identificación del proveedor.</b> Tómala antes de imprimir: va en el formato, debajo de las firmas.</span><label class="btn btn-secondary">Tomar foto de identificación${inp}</label>`;
+  box.innerHTML=FDR_ID?`Identificación del proveedor<img src="${FDR_ID}" alt="Identificación del proveedor">`:'';
+}
+async function fdrIdFoto(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  try{ const b=await facReduce(f); if(FDR_ID) URL.revokeObjectURL(FDR_ID); FDR_ID=URL.createObjectURL(b); fdrIdPintar(); }
+  catch(e){ toast(e.message||'No se pudo abrir la foto', 3500); }
+}
+function fdrIdQuitar(){ if(FDR_ID) URL.revokeObjectURL(FDR_ID); FDR_ID=null; fdrIdPintar(); }
 function fdrImprimir(){ document.body.classList.add('fdr-print'); window.print(); }
-function fdrCerrar(){ const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); }
+function fdrCerrar(){ const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
 window.addEventListener('afterprint', ()=>document.body.classList.remove('fdr-print'));
 function descargarReporte(){
   const blob=new Blob(['﻿'+RV.csv], { type:'text/csv;charset=utf-8' });

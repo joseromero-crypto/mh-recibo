@@ -189,7 +189,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   received → on-screen note to check by hand. Never what the invoice doesn't charge (driver's mistake, no form). No review
   yet → rejections only + a note; a review saved later updates the button (`fdrBtn`, counts products). SKU Proveedor = the OC line's `sku_marca` read from
   the envío snapshot (`info.envio`); folio from the report's «Folio factura». Letterhead `FDR_EMPRESA` + `FDR_LOGO` (inline
-  PNG taken from the form), 15 rows minimum like the paper, signatures Calii (receptores printed) / Proveedor. Opens by itself
+  PNG taken from the form). **Rows (2026-12-08, Jose):** only the products that go back (blank rows only for the `fdrAMano`
+  products, to write in), so the signature box follows the list ~2 rows below and a short return fits one page. Signature box
+  (`.fdr-firmas`, bordered, never split across pages): Calii (receptores printed) / Proveedor, physical signatures, and under
+  them the supplier's **ID photo**: the bar above the sheet asks «Tomar foto de identificación» (`fdrIdPintar`/`fdrIdFoto`/
+  `fdrIdQuitar`, `facReduce`), printed in `#fdr-id`. Held in memory only (`FDR_ID` object URL, dropped by `fdrCerrar`), never
+  uploaded: personal data, no private storage. Optional, never blocks Imprimir. Opens by itself
   after `pdCerrar` (`openRecepcion(…, {fdr:true})`) when something goes back; «Formato de devolución · n» above
   «Descargar CSV» (always shown, off when nothing goes back) reprints it. Overlay `#fdr`; «Imprimir» adds `body.fdr-print` so `@media print` shows only the sheet.
 
@@ -311,9 +316,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `syncServerEvents()` runs right after every scan/pick and every answer (`pdMarcar`, Recibir only), plus the 15 s tick; a
   form left open when another phone answers stays open with the notice (its save replaces the other answer, latest wins).
   **Kg:** Faltante and Excedente ask «¿Cuántos kg llegaron?» (`pdBKgGuardar`): < OC = faltante, = OC = completo, > OC up to
-  `PD_KG_EXC` (10 %, pending comercial/compras; `pdKgLim`) = excedente accepted, Recibido = the weight, estado «Completo
-  (variación de báscula)», no dif; beyond it «Excede por más de 10% vs lo solicitado por compras» → «Ya separé»
-  (`pdBKgSeparado`): Recibido = OC × 1.10, `exc` = the rest (return list / report / FDR like the blind count), marca stores
+  `PD_KG_EXC` (15 % since 2026-12-08, pending comercial/compras; `pdKgLim`) = excedente accepted, Recibido = the weight, estado «Completo
+  (variación de báscula)», no dif; beyond it «Excede por más de 15% vs lo solicitado por compras» → «Ya separé»
+  (`pdBKgSeparado`): Recibido = OC × 1.15, `exc` = the rest (return list / report / FDR like the blind count), marca stores
   llegaron, tolerancia, devolver, separado. `pdBRows` reads it only when `llegaron` is set; older Kg excedente answers keep the
   flag (Recibido = OC). After-close correction accepts Kg up to the limit. Pz unchanged.
 
