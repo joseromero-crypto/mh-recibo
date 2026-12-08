@@ -192,8 +192,11 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   PNG taken from the form). **Rows (2026-12-08, Jose):** only the products that go back (blank rows only for the `fdrAMano`
   products, to write in), so the signature box follows the list ~2 rows below and a short return fits one page. Signature box
   (`.fdr-firmas`, bordered, never split across pages): Calii (receptores printed) / Proveedor, physical signatures, and under
-  them the supplier's **ID photo**: the bar above the sheet asks «Tomar foto de identificación» (`fdrIdPintar`/`fdrIdFoto`/
-  `fdrIdQuitar`, `facReduce`), printed in `#fdr-id`. Held in memory only (`FDR_ID` object URL, dropped by `fdrCerrar`), never
+  them the supplier's **ID photo**: the bar above the sheet asks «Tomar foto de identificación» (front only) → `idCamAbrir`: camera full
+  screen with a card-shaped frame (85.6 × 54 mm, `ID_RATIO`), «Tomar foto» keeps only the frame (`idCamTomar` maps it through
+  object-fit:cover; `idRecorte`, ≤ `ID_PX` wide), then «Usar esta foto» / «Tomar otra» (`idCamVista`/`idCamUsar`). No camera or
+  no permission → «Elegir o tomar foto» (picker, center-cropped to the card, `idCamArchivo`). Printed in `#fdr-id` at the
+  card's real size (8.56 cm wide), horizontal (`fdrIdPintar`, `fdrIdQuitar`). Held in memory only (`FDR_ID` object URL, dropped by `fdrCerrar`), never
   uploaded: personal data, no private storage. Optional, never blocks Imprimir. Opens by itself
   after `pdCerrar` (`openRecepcion(…, {fdr:true})`) when something goes back; «Formato de devolución · n» above
   «Descargar CSV» (always shown, off when nothing goes back) reprints it. Overlay `#fdr`; «Imprimir» adds `body.fdr-print` so `@media print` shows only the sheet.

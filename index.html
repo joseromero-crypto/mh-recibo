@@ -465,7 +465,17 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
 .fdr-firmas{display:grid;grid-template-columns:1fr 1fr;gap:20px 48px;margin-top:60px;padding:64px 20px 14px;border:1px solid #111;text-align:center;font-size:12px;page-break-inside:avoid}
 .fdr-id{grid-column:1/-1;border-top:1px solid #111;padding-top:10px}
 .fdr-id:empty{display:none}
-.fdr-id img{display:block;margin:6px auto 0;max-width:100%;max-height:220px}
+.fdr-id img{display:block;margin:6px auto 0;width:8.56cm;max-width:100%;aspect-ratio:85.6/54;object-fit:cover;border-radius:3mm}
+/* ID capture (2026-12-08): card-shaped frame over the camera; only the frame is kept */
+.idcam{position:fixed;inset:0;z-index:420;background:#000;display:flex;flex-direction:column}
+.idcam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.idcam-f{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(88vw,62vh*1.585);aspect-ratio:85.6/54;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 200vmax rgba(0,0,0,.6);z-index:1}
+.idcam-txt{position:absolute;left:0;right:0;top:calc(44% + min(44vw,31vh*1.585)/1.585 + 18px);padding:0 24px;text-align:center;color:#fff;font-size:15px;font-weight:600;z-index:2}
+.idcam-top{position:absolute;top:16px;left:16px;z-index:2}
+.idcam-bar{position:absolute;left:16px;right:16px;bottom:28px;display:flex;gap:10px;z-index:2}
+.idcam-bar .btn{flex:1}
+.idcam-prev{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(88vw,62vh*1.585);aspect-ratio:85.6/54;object-fit:cover;border-radius:14px;z-index:1;background:#222}
+.idcam .btn-secondary{background:var(--c-white)}
 .fdr-idq{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fdr-idq .btn{flex:0 0 auto;width:auto;background:var(--c-white)}
 .fdr-linea{border-top:1px solid #111;margin:0 12px 4px}
@@ -4984,20 +4994,85 @@ async function fdrAbrir(ctx=RV){
 // The bar above the sheet asks for the photo (screen only); the sheet shows it under the signatures
 function fdrIdPintar(){
   const q=document.getElementById('fdr-idq'), box=document.getElementById('fdr-id'); if(!q || !box) return;
-  const inp=`<input type="file" accept="image/*" capture="environment" hidden onchange="fdrIdFoto(this)">`;
   q.innerHTML=FDR_ID
-    ? `<span style="flex:1 1 200px">Identificación del proveedor agregada al formato. No se guarda en la app: solo va en lo que imprimas.</span><label class="btn btn-secondary">Cambiar foto${inp}</label><button class="btn btn-secondary" onclick="fdrIdQuitar()">Quitar</button>`
-    : `<span style="flex:1 1 200px"><b>Foto de identificación del proveedor.</b> Tómala antes de imprimir: va en el formato, debajo de las firmas.</span><label class="btn btn-secondary">Tomar foto de identificación${inp}</label>`;
+    ? `<span style="flex:1 1 200px">Identificación del proveedor agregada al formato. No se guarda en la app: solo va en lo que imprimas.</span><button class="btn btn-secondary" onclick="idCamAbrir()">Cambiar foto</button><button class="btn btn-secondary" onclick="fdrIdQuitar()">Quitar</button>`
+    : `<span style="flex:1 1 200px"><b>Foto de identificación del proveedor (frente).</b> Tómala antes de imprimir: va en el formato, debajo de las firmas.</span><button class="btn btn-secondary" onclick="idCamAbrir()">Tomar foto de identificación</button>`;
   box.innerHTML=FDR_ID?`Identificación del proveedor<img src="${FDR_ID}" alt="Identificación del proveedor">`:'';
 }
-async function fdrIdFoto(inp){
-  const f=inp.files&&inp.files[0]; if(!f) return;
-  try{ const b=await facReduce(f); if(FDR_ID) URL.revokeObjectURL(FDR_ID); FDR_ID=URL.createObjectURL(b); fdrIdPintar(); }
-  catch(e){ toast(e.message||'No se pudo abrir la foto', 3500); }
+/* Front of the ID, ID-verification style: camera full screen, a card-shaped frame (85.6 × 54 mm), «Tomar foto» keeps only
+   what's inside the frame (mapped through object-fit:cover), then «Usar esta foto» / «Tomar otra». No camera (permission,
+   old browser) → the photo picker, center-cropped to the card's shape. Printed at the card's real size (.fdr-id img). */
+const ID_RATIO=85.6/54, ID_PX=1400;
+let IDCAM=null; // { stream, blob, url }
+const ID_X='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+async function idCamAbrir(){
+  idCamCerrar();
+  IDCAM={};
+  document.body.insertAdjacentHTML('beforeend', `<div id="idcam" class="idcam" role="dialog" aria-label="Foto de identificación">
+    <video id="idcam-v" autoplay playsinline muted></video><div class="idcam-f" id="idcam-f"></div>
+    <div class="idcam-top"><button class="camera-btn" onclick="idCamCerrar()" aria-label="Cerrar">${ID_X}</button></div>
+    <div class="idcam-txt" id="idcam-txt">Acomoda el frente de la identificación dentro del recuadro</div>
+    <div class="idcam-bar" id="idcam-bar"></div></div>`);
+  const bar=document.getElementById('idcam-bar'), txt=document.getElementById('idcam-txt');
+  const sinCam=m=>{ txt.textContent=m; bar.innerHTML=`<label class="btn btn-primary">Elegir o tomar foto<input type="file" accept="image/*" hidden onchange="idCamArchivo(this)"></label>`; };
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sinCam('Este navegador no abre la cámara aquí. Toma o elige la foto de la identificación.');
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment', width:{ ideal:1920 }, height:{ ideal:1080 } } });
+    if(!IDCAM || !document.getElementById('idcam')){ st.getTracks().forEach(t=>t.stop()); return; }
+    IDCAM.stream=st; const v=document.getElementById('idcam-v'); v.srcObject=st; await v.play();
+    bar.innerHTML=`<button class="btn btn-primary" onclick="idCamTomar()">Tomar foto</button>`;
+  }catch(e){
+    if(!document.getElementById('idcam')) return;
+    sinCam(e && e.name==='NotAllowedError' ? 'No hay permiso para usar la cámara. Toma o elige la foto de la identificación.' : 'No se pudo abrir la cámara. Toma o elige la foto de la identificación.');
+  }
+}
+function idCamParar(){ if(IDCAM && IDCAM.stream){ IDCAM.stream.getTracks().forEach(t=>t.stop()); IDCAM.stream=null; } }
+function idCamCerrar(){ idCamParar(); if(IDCAM && IDCAM.url) URL.revokeObjectURL(IDCAM.url); IDCAM=null; const el=document.getElementById('idcam'); if(el) el.remove(); }
+// Crop (sx, sy, sw, sh of the source) to a card-shaped JPEG
+function idRecorte(src, sx, sy, sw, sh){
+  const W=Math.round(Math.min(ID_PX, sw)), c=document.createElement('canvas'); c.width=W; c.height=Math.round(W/ID_RATIO);
+  c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(new Error('No se pudo preparar la foto')), 'image/jpeg', 0.9));
+}
+async function idCamTomar(){
+  const v=document.getElementById('idcam-v'), f=document.getElementById('idcam-f'); if(!v || !f || !v.videoWidth) return;
+  // The frame on screen → video pixels (the video fills the screen with object-fit:cover)
+  const vr=v.getBoundingClientRect(), fr=f.getBoundingClientRect(), k=Math.max(vr.width/v.videoWidth, vr.height/v.videoHeight);
+  const ox=(vr.width-v.videoWidth*k)/2, oy=(vr.height-v.videoHeight*k)/2;
+  let sx=(fr.left-vr.left-ox)/k, sy=(fr.top-vr.top-oy)/k, sw=fr.width/k, sh=fr.height/k;
+  sx=Math.max(0, sx); sy=Math.max(0, sy); sw=Math.min(sw, v.videoWidth-sx); sh=Math.min(sh, v.videoHeight-sy);
+  try{ idCamVista(await idRecorte(v, sx, sy, sw, sh)); }catch(e){ toast(e.message, 3500); }
+}
+async function idCamArchivo(inp){
+  const file=inp.files&&inp.files[0]; if(!file) return;
+  try{
+    const b=await facReduce(file), im=await createImageBitmap(b), w=im.width, h=im.height;
+    // Center crop to the card's shape (the photo may be vertical)
+    const sw=Math.min(w, h*ID_RATIO), sh=sw/ID_RATIO;
+    const out=await idRecorte(im, (w-sw)/2, (h-sh)/2, sw, sh); if(im.close) im.close();
+    idCamVista(out);
+  }catch(e){ toast(e.message||'No se pudo abrir la foto', 3500); }
+}
+// Check before using it: the cropped photo where the frame was
+function idCamVista(blob){
+  if(!IDCAM) return;
+  idCamParar(); if(IDCAM.url) URL.revokeObjectURL(IDCAM.url);
+  IDCAM.blob=blob; IDCAM.url=URL.createObjectURL(blob);
+  const v=document.getElementById('idcam-v'), f=document.getElementById('idcam-f'); if(v) v.remove(); if(f) f.remove();
+  const box=document.getElementById('idcam'); if(!box) return;
+  const old=document.getElementById('idcam-p'); if(old) old.remove();
+  box.insertAdjacentHTML('afterbegin', `<img id="idcam-p" class="idcam-prev" src="${IDCAM.url}" alt="Identificación">`);
+  document.getElementById('idcam-txt').textContent='¿Se leen el nombre y los datos?';
+  document.getElementById('idcam-bar').innerHTML=`<button class="btn btn-secondary" onclick="idCamAbrir()">Tomar otra</button><button class="btn btn-primary" onclick="idCamUsar()">Usar esta foto</button>`;
+}
+function idCamUsar(){
+  if(!IDCAM || !IDCAM.blob) return;
+  if(FDR_ID) URL.revokeObjectURL(FDR_ID);
+  FDR_ID=IDCAM.url; IDCAM.url=null; idCamCerrar(); fdrIdPintar();
 }
 function fdrIdQuitar(){ if(FDR_ID) URL.revokeObjectURL(FDR_ID); FDR_ID=null; fdrIdPintar(); }
 function fdrImprimir(){ document.body.classList.add('fdr-print'); window.print(); }
-function fdrCerrar(){ const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
+function fdrCerrar(){ idCamCerrar(); const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
 window.addEventListener('afterprint', ()=>document.body.classList.remove('fdr-print'));
 function descargarReporte(){
   const blob=new Blob(['﻿'+RV.csv], { type:'text/csv;charset=utf-8' });
