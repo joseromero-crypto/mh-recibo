@@ -325,6 +325,17 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   llegaron, tolerancia, devolver, separado. `pdBRows` reads it only when `llegaron` is set; older Kg excedente answers keep the
   flag (Recibido = OC). After-close correction accepts Kg up to the limit. Pz unchanged.
 
+- **Productos nuevos (2026-12-08, Jose)** — comercial's «Productos Nuevos Calii 2026» (`NUEVOS_FILE` in the bridge, owner
+  Ursula; one tab per city MTY/CDMX/GDL/SAL = CIUDADES key in capitals; read-only, `spreadsheets.readonly` covers it, the
+  deploying account needs view access). `nuevos_(ciudad)` (inside `referencia_`, cached with it 30 min): barcode (first
+  «Código de Barras» column) or `n:`+name → {SKU Calii, Estatus, días de vida mínimos, Temp}, every Estatus. An order line it
+  names gets `nuevo:{sku, estatus}`; its Temp / días fill in only when Inv / Catalogo2 have none. Failure → aviso, orders go on.
+  App: `pdBuildEnvio` keeps `nuevo` on the envío line; modo botones rows `nuevo` → green tag «Producto nuevo» on the line (scan,
+  lists, closing pop-up) + in a list «si su código no escanea, búscalo con Buscar por nombre». A pick by name after a wrong
+  code stores `codigo_incorrecto.sku_nuevo`; Códigos uses Masterview's SKU first, else that one, and tags the row «Producto
+  nuevo». Not on the OC = always returned, new or not (Jose). Modo prueba: «Lácteos Prueba» line 6 (SKU NUE001). Jose pastes
+  `proveedor/apps-script.gs` and deploys a new version; until then no line carries `nuevo` and nothing changes.
+
 ## Acomodo (acomodo-plan.md — phase 1 built 2026-12-02)
 - After a supplier reception is closed, the receptor puts away what arrived: one piece of each product scanned, then «Lo puse
   aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). Pilot `ACOMODO_HUBS=['mh-contry']`,

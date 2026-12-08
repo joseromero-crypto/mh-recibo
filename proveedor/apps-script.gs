@@ -51,6 +51,11 @@ const CACHE_SEG = 30;
 const MASTER = '14-Wt08IJuNc7e5nKA0R_omBHc0JY2olSxu_FCCVHOLQ';
 const TABS = { ordenes: 'Base datos Compras', catalogo: 'Catalogo2', proveedores: 'Proveedores',
                encargados: 'Encargados', nuevos: 'Productos Nuevos', resumen: 'Resumen' };
+// «Productos Nuevos Calii 2026» (comercial's list of new products, one tab per city: MTY, CDMX, GDL, SAL = the CIUDADES key in
+// capitals). Read-only: each order line it names carries `nuevo: { sku, estatus }` (SKU Calii, Estatus), so the app marks it
+// «Producto nuevo» and Códigos gets its SKU before Masterview has it; its Temp and «Días de vida mínimos a entregar en
+// CEDIS» fill in when Inv / Catalogo2 don't have them (2026-12-08, Jose).
+const NUEVOS_FILE = '12hvssdDwaWcVnW4x-LVuEQ1Q3Sz_Gec1QVv4IPxQomI';
 // City → reference hub file (Encargados + Inv {city} + Productos Nuevos). A city without one still gets orders,
 // caducidad and comprador from the master; comercial/temp stay empty and the app shows «Contacta al equipo
 // comercial en el canal de abastecimiento en Slack».
@@ -363,9 +368,10 @@ function parsearHub_(slug, ctx) {
     });
   } catch (e) { avisos.push(String(e.message || e)); }
 
-  // Reference hub file for the city: Encargados (Comercial; phones are never read) + Inv {city} (Temp).
+  // Reference hub file for the city: Encargados (Comercial; phones are never read) + Inv {city} (Temp), and the city's tab
+  // of «Productos Nuevos Calii 2026» (nuevoDe; a copy cached before it existed has none).
   const ref = (ctx && ctx.refs && ctx.refs[cfg.ciudad]) || referencia_(cfg.ciudad);
-  const comercialDe = ref.comercialDe, tempDe = ref.tempDe;
+  const comercialDe = ref.comercialDe, tempDe = ref.tempDe, nuevoDe = ref.nuevoDe || {};
   ref.avisos.forEach(a => avisos.push(a));
 
   // Order lines: «Base datos Compras», this hub's rows.
@@ -396,7 +402,8 @@ function parsearHub_(slug, ctx) {
     if (fecha < g.fecha_entrega) g.fecha_entrega = fecha;
     if (comprador) g._compradores[comprador] = (g._compradores[comprador] || 0) + 1;
     const codigo = codigo_(r.d[C.cod_barras]), producto = txt_(r.v[C.item]);
-    const vida = vidaDe[codigo] || vidaDe['n:' + provKey_(producto)] || 0;
+    const nv = (codigo && nuevoDe[codigo]) || nuevoDe['n:' + provKey_(producto)];
+    const vida = vidaDe[codigo] || vidaDe['n:' + provKey_(producto)] || (nv && nv.d) || 0;
     g.lineas.push({
       codigo: codigo,
       sku_marca: C.sku != null ? txt_(r.d[C.sku]) : '',
@@ -404,7 +411,8 @@ function parsearHub_(slug, ctx) {
       kgpz: /^kg/i.test(txt_(r.v[C.ud])) ? 'Kg' : 'Pz',
       pedido: pedido,
       caducidad_min: vida ? addDays_(fecha, vida) : '',
-      temp: tempDe[codigo] || tempDe['n:' + provKey_(producto)] || '',
+      temp: tempDe[codigo] || tempDe['n:' + provKey_(producto)] || (nv && nv.t) || '',
+      nuevo: nv ? { sku: nv.s, estatus: nv.e } : undefined,
     });
   });
 
@@ -432,10 +440,11 @@ function parsearHub_(slug, ctx) {
            proveedores: proveedores, catalogo: catalogo, avisos: avisos };
 }
 
-/* Reference hub file of a city → { comercialDe, tempDe, avisos }: Encargados (supplier → Comercial; phones are never
- * read), Inv {city} and Productos Nuevos (Temp). */
+/* Reference hub file of a city → { comercialDe, tempDe, nuevoDe, avisos }: Encargados (supplier → Comercial; phones are never
+ * read), Inv {city} and Productos Nuevos (Temp); plus the city's tab of «Productos Nuevos Calii 2026» → nuevoDe. */
 function referencia_(ciudad) {
   const comercialDe = {}, tempDe = {}, avisos = [];
+  const nuevoDe = nuevos_(ciudad, avisos);
   const ref = CIUDADES[ciudad];
   if (ref) {
     const rs = libro_(ref.file, [TABS.encargados, ref.inv, TABS.nuevos]);
@@ -468,7 +477,27 @@ function referencia_(ciudad) {
   } else {
     avisos.push('Sin archivo de referencia para ' + ciudad + ': sin comercial ni temperatura');
   }
-  return { comercialDe: comercialDe, tempDe: tempDe, avisos: avisos };
+  return { comercialDe: comercialDe, tempDe: tempDe, nuevoDe: nuevoDe, avisos: avisos };
+}
+/* «Productos Nuevos Calii 2026», tab = city in capitals → { barcode | 'n:'+name → { s: SKU Calii, e: Estatus, d: días de vida
+ * mínimos, t: Temp } }. Every row counts, whatever its Estatus (the app only marks lines of an open OC). The first
+ * «Código de Barras» column wins (the tab has it twice). A failure leaves it empty and is reported, never stops the orders. */
+function nuevos_(ciudad, avisos) {
+  const out = {}, tab = String(ciudad).toUpperCase();
+  try {
+    const t = tabla_(libro_(NUEVOS_FILE, [tab]), tab, ['producto', 'codigo_de_barras']), K = t.col;
+    t.rows.forEach(r => {
+      const prod = txt_(r.v[K.producto]); if (!prod) return;
+      const c = codigo_(r.d[K.codigo_de_barras]);
+      const x = { s: K.sku_calii != null ? txt_(r.d[K.sku_calii]) : '', e: K.estatus != null ? txt_(r.v[K.estatus]) : '' };
+      const dias = K.dias_de_vida_minimos_a_entregar_en_cedis != null ? num_(r.v[K.dias_de_vida_minimos_a_entregar_en_cedis]) : 0;
+      if (dias > 0) x.d = dias;
+      const tp = K.temp != null ? temp_(r.v[K.temp], TZ) : ''; if (tp) x.t = tp;
+      if (c) out[c] = x;
+      out['n:' + provKey_(prod)] = x;
+    });
+  } catch (e) { avisos.push('Productos Nuevos Calii 2026: ' + String(e.message || e)); }
+  return out;
 }
 
 /* Reads a tab; finds the header row (first of the top 6 rows that holds every `need` header) and maps columns by
