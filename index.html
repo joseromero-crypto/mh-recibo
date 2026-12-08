@@ -2560,6 +2560,9 @@ function buildCatalog(){
   S.catalog=cat; S.catByCode=byCode;
 }
 function renderRecibir(){
+  // Supplier whose invoice isn't read (FAC_SIN_LECTURA): the invoice step is answered «Sin factura» once, by itself
+  if(pdFacPrimero() && !S.closedInfo && !pdFacIni() && S.envio.orden){ const m=facSinLectura(S.envio.orden.proveedor);
+    if(m){ facIniEnsure(); if(!FACV.saving){ S.facOk=true; S.pdTab='scan'; S.pdFoco=null; facGuardarDetalle({ manual:true, motivo:m, auto:true }); } } }
   const total=S.lines.size; let got=0;
   for(const k of S.lines.keys()) if(recibidoDe(k)>0) got++;
   const sinArch=!!S.envio.sinArchivo;
@@ -5579,6 +5582,15 @@ function facMismoProveedor(a, b){
   const w=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(x=>x.length>2 && !STOP.has(x));
   const A=new Set(w(a)); return w(b).some(x=>A.has(x));
 }
+/* Suppliers whose invoice isn't read (2026-12-08, Jose): Mission Foods' tickets are mostly handwritten, Invoice Reader misreads
+   them and the comparison invents faltantes / excedentes. Their receptions start «Sin factura» with this motivo (the check runs
+   against the OC); «Revisar con la factura» still switches back. Whole word, so «Artemisa» or «Misión» never match. Add a
+   supplier here (OC name as compras writes it, any casing; «Gruma (Mission)» matches too). */
+const FAC_SIN_LECTURA=[{ re:/\bmission\b/, motivo:'Mission: ticket escrito a mano' }];
+function facSinLectura(proveedor){
+  const n=String(proveedor||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ');
+  const g=FAC_SIN_LECTURA.find(x=>x.re.test(n)); return g?g.motivo:null;
+}
 /* FACTURA-PURE:END */
 
 /* ════════════════════════════════════════════════════════════════════════════════════
@@ -7628,7 +7640,17 @@ function demoGenerar(){
         como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+nombre+'</b> → Empezar recepción → elige su factura.' };
     }
   }
-  const contactos={ 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
+  /* ── Mission Foods (2026-12-08, FAC_SIN_LECTURA): handwritten tickets, the invoice isn't read → starts «Sin factura» ── */
+  {
+    const P=(codigo, producto, pedido, sm)=>linea({ code:codigo, producto }, 0, { sku_marca:sm, pedido, temp:'24' });
+    const ls=[P('7509990003001','Tortillas de harina Mission prueba 10 pz',10,'MF01'),P('7509990003002','Tostadas Mission prueba 300g',6,'MF02'),P('7509990003003','Totopos Mission prueba 200g',4,'MF03')];
+    ordenes.push({ num_oc:oc(), proveedor:'Mission Foods', fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
+    invoices.push({ area:pdArea('Mission Foods'), read_id:'demo-fac-mf', rec:{ supplier:'Mission Foods', printed_supplier:'MISSION FOODS MEXICO', reference:'MF-'+int(10000,99999), totals_ok:true, warnings:[], rows:ls.map((l,i)=>invRow(i+1, l, l.pedido+3)) } });
+    ent.mf={ key:'mf', titulo:'Mission Foods', prov:'Mission Foods', items:ls.map(l=>it({ code:l.codigo, producto:l.producto },{ llego:l.pedido, tipo:'ok' })),
+      espera:['No pide factura: abre directo en la revisión física con «Sin factura (Mission: ticket escrito a mano)»','«Revisar con la factura» todavía lleva a la lista de Invoice Reader (su lectura cobra 3 de más en cada producto)'],
+      como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>Mission Foods</b> → Empezar recepción.' };
+  }
+  const contactos={ 'Mission Foods':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
   /* ── Comercial → Códigos (comercial-plan §3a): «Código incorrecto en sistema» scans already in the table, planted once per
      test (DEMO.st.codPlantado). SKU by barcode, SKU by exact name, no SKU, one scanned code on two products, and one more. ── */
   const codigosEspera=[];
@@ -7755,7 +7777,7 @@ function demoGenerar(){
       '2 renglones de Arca sin clave: aparte en «Sin clave en la factura», sin botones',
       '«Descargar CSV para Retool» trae SKU Calii y SKU Proveedor de todos los que tienen producto; «Subir archivo» con otro CSV reemplaza la lista');
   }
-  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Lácteos Prueba','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -7873,7 +7895,7 @@ function demoRender(){
     for(const k of ['ab','ca']){ const e=E[k];
       h+=`<div class="demo-sec">${escapeHtml(e.titulo)} · archivo de envío</div><div class="muted" style="font-size:13px">${escapeHtml(e.archivo)} · ${e.items.filter(x=>x.tipo!=='no_envio'&&x.tipo!=='desconocido').length} productos</div>
         <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-primary" style="flex:1" onclick="demoCargarEnvio('${k}')">Cargar en la app</button><button class="btn btn-secondary" style="flex:1" onclick="demoBajarEnvio('${k}')">Descargar CSV</button></div>`; }
-    for(const k of ['pa','pb','pc','px','py']){ const e=E[k], v=DEMO.data.invoices.find(x=>x.area===pdArea(e.prov));
+    for(const k of ['pa','pb','pc','px','py','mf']){ const e=E[k], v=DEMO.data.invoices.find(x=>x.area===pdArea(e.prov));
       h+=`<div class="demo-sec">${escapeHtml(e.titulo)} · factura ${escapeHtml(v.rec.reference)}</div>
         <img src="${demoFacturaUrl(v)}" alt="Factura de prueba" style="width:100%;max-width:360px;border:1px solid var(--c-line);border-radius:8px;display:block">
         <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-primary" style="flex:1" onclick="demoUsarFactura('${k}')">Usar como foto de factura</button><button class="btn btn-secondary" style="flex:1" onclick="demoBajarFactura('${k}')">Descargar imagen</button></div>

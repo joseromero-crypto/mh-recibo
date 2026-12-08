@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -30,6 +30,13 @@ test('supplier names', () => {
   assert.ok(facMismoProveedor('Arca Continental', 'DISTRIBUIDORA ARCA CONTINENTAL'));
   assert.ok(facMismoProveedor('LALA', 'Grupo Lala S.A.B. de C.V.'));
   assert.ok(!facMismoProveedor('Alpura', 'Arca Continental'));
+});
+
+test('suppliers whose invoice is not read (Mission: handwritten tickets)', () => {
+  for (const p of ['Mission Foods', 'MISSION FOODS MEXICO', 'Mission Foods México S. de R.L.', 'Gruma (Mission)', 'mission'])
+    assert.equal(facSinLectura(p), 'Mission: ticket escrito a mano', p);
+  for (const p of ['Artemisa', 'Misión Distribuidora', 'Commission Foods', 'Gruma', 'Bimbo', '', null, undefined])
+    assert.equal(facSinLectura(p), null, String(p));
 });
 
 const fx = f => join(root, 'fixtures', f);

@@ -259,6 +259,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `desde_inicio:true`) and the report's invoice columns (`facReporteCsv`) in one upload; `facBoxLoad` ignores `fase:'inicio'`.
   An order re-read that changes lines re-compares the same read (`recomparar`). «Empezar sin factura» (manual inicio) = the
   old check against the OC and the invoice picked at the close. `sin_facturar` (received, not billed) is in every comparison.
+  **Mission Foods skips the invoice (2026-12-08, Jose: handwritten tickets, Invoice Reader misreads them → false faltantes /
+  excesos):** `FAC_SIN_LECTURA` (FACTURA-PURE, whole-word match on the OC's proveedor, `facSinLectura`) → `renderRecibir`
+  saves the manual inicio `factura` itself (motivo «Mission: ticket escrito a mano», `auto:true`) and opens the physical
+  check; «Revisar con la factura» still switches back. Add suppliers to that list. Modo prueba: «Mission Foods».
 
 - **Paquetes (2026-11-23, Jose; San Nicolás Arca 2026-11-20: OC 36 «Pz» of a 12-pack, 3 paquetes arrived, «33 cobradas que
   no llegaron»)** — Retool counts the Masterview item; the pack size is only in its name. `packOf` (FACTURA-PURE, a copy of
