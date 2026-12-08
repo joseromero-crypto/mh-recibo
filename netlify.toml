@@ -80,6 +80,12 @@
   force = true
 
 [[redirects]]
+  from = "/reposiciones-plan.md"
+  to = "/404"
+  status = 404
+  force = true
+
+[[redirects]]
   from = "/sql/*"
   to = "/404"
   status = 404

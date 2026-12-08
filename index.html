@@ -457,6 +457,7 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
 .fdr-page p{margin:0 0 12px}
 .fdr-u{display:inline-block;min-width:180px;border-bottom:1px solid #111;font-weight:700;padding:0 4px}
 .fdr-ref{font-size:12px;color:#333}
+.fdr-cb{margin:4px 0 10px;text-align:left}.fdr-cb svg{width:6.5cm!important;height:1.3cm!important;display:block}.fdr-cb-t{font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.08em;margin-top:2px}.fdr-cb-s{font-size:10px;color:#555}
 .fdr-t{width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:12px}
 .fdr-t th,.fdr-t td{border:1px solid #111;padding:5px 6px;vertical-align:top;text-align:left;word-break:break-word}
 .fdr-t th{font-weight:700;text-align:center;vertical-align:middle}
@@ -802,6 +803,7 @@ function hubName(slug){ const h=HUBS.find(x=>x.slug===slug); return h?h.name:slu
 function areaName(id){
   const a=AREAS.find(x=>x.id===id); if(a) return a.name;
   // Proveedor directo (§6.0): the internal área is never shown, only the supplier's name
+  if(/^pd-.+--rp$/.test(String(id||''))) return 'Reposición · '+areaName(String(id).slice(0,-4)); // reposiciones-plan §3
   if(/^pd-/.test(String(id||''))){
     if(typeof S!=='undefined' && S.envio && S.envio.area===id && S.envio.orden) return S.envio.orden.proveedor;
     if(typeof PD_NAMES!=='undefined' && PD_NAMES[id]) return PD_NAMES[id];
@@ -1274,9 +1276,9 @@ function receptoresDeHub(slug){ return (RECEPTORES && typeof RECEPTORES==='objec
 function iniPick(k, v){
   INI[k]=v;
   if(k==='origen'){ INI.hub=null; INI.area=null; INI.receptor=null; }
-  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; _pdTok++; }
+  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; INI.rp=null; _pdTok++; }
   if(k==='area'){ INI.receptor=null; }
-  if(k==='receptor' && INI.origen==='pd'){ INI.prov=null; INI.area=null; INI.ocSel=null; INI.otro=null; }
+  if(k==='receptor' && INI.origen==='pd'){ INI.prov=null; INI.area=null; INI.ocSel=null; INI.otro=null; INI.rp=null; }
   INI.active=undefined;
   renderInicio();
   if(INI.origen==='pd'){ if(k==='receptor') pdLoad(); }
@@ -1382,6 +1384,7 @@ async function refreshActive(){
 }
 function goInicio(){
   closeCamera(); closeSheet();
+  if(INI.rp){ INI.rp=null; INI.area=null; } // back from a reposición: the supplier list
   showScreen('screen-inicio'); renderInicio();
   if(INI.origen==='pd'){ if(INI.receptor) pdLoad(); if(INI.area) refreshActive(); }
   else if(INI.origen==='acomodo'){ if(INI.receptor) acoIniLoad(); }
@@ -1570,13 +1573,15 @@ async function pdSesiones(slug){
     if(e.tipo==='admin' && d.accion==='borrar') s.borrada=true;
     by.set(e.session_id, s);
   }
-  const abiertas=new Map(), recibidas=new Map();
+  const abiertas=new Map(), recibidas=new Map(), repos=new Map();
   for(const s of by.values()){
     if(s.borrada) continue;
+    if(isRpArea(s.area)){ if(!s.closed) repos.set(s.area, s); continue; } // reposiciones: their own list, never an order's
+
     if(s.closed){ for(const k of s.ocs) recibidas.set(k, localDateStr(new Date(s.closed))); }
     else abiertas.set(s.area, s); // newest wins (rows are in id order)
   }
-  return { abiertas, recibidas };
+  return { abiertas, recibidas, repos };
 }
 function addDaysStr(ymd, n){ const d=new Date(ymd+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
 
@@ -1597,8 +1602,8 @@ async function pdLoad({ prov=null, fresh=false, live=false }={}){
         .sort((a,b)=>a.fecha_entrega.localeCompare(b.fecha_entrega) || a.proveedor.localeCompare(b.proveedor,'es'));
       Object.assign(full.contactos, data.contactos);
       full.leido=data.leido; full.catalogo=data.catalogo;
-      INI.pd={ data:full, abiertas:ses.abiertas, recibidas:ses.recibidas, offlineSes:!!ses.offline };
-    } else INI.pd={ data, abiertas:ses.abiertas, recibidas:ses.recibidas, offlineSes:!!ses.offline };
+      INI.pd={ data:full, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline };
+    } else INI.pd={ data, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline };
     if(INI.prov) pdDefaultSel();
   }catch(e){
     if(tok!==_pdTok) return;
@@ -1691,6 +1696,7 @@ function pdStepHtml(){
   const P=INI.pd;
   if(P===undefined) return `<div class="muted">Leyendo las órdenes de proveedor…</div>`;
   if(P.error) return `<div class="err-box">${escapeHtml(P.error)}</div><button class="btn btn-secondary btn-block" onclick="pdLoad({fresh:true})">Reintentar</button>`;
+  if(INI.rp) return rpPanelHtml();
   if(INI.prov) return pdPanelHtml();
   const d=P.data, t=todayStr();
   // one row per supplier: open reception on top, then pending orders by nearest date, then fully received
@@ -1705,6 +1711,9 @@ function pdStepHtml(){
   const pend=[...provs.values()].filter(p=>p.pend.length).sort((a,b)=>Math.min(...a.pend.map(near))-Math.min(...b.pend.map(near)) || a.name.localeCompare(b.name,'es'));
   const rec=[...provs.values()].filter(p=>!p.pend.length);
   INI._provList=[];
+  // Reposiciones (reposiciones-plan, 2026-12-08): the supplier brings what the FDR says we're owed
+  const nRp=P.repos?P.repos.size:0;
+  let h0=rpHubOk(INI.hub)?`<button class="choice big" style="width:100%;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center" onclick="rpAbrir()"><span>Reposición<span class="pd-sub" style="display:block;font-weight:500">El proveedor trae lo del formato de devolución</span></span>${nRp?`<span class="tag orange">${nRp} abierta${nRp===1?'':'s'}</span>`:''}</button>`:'';
   // Search (2026-12-01, CH Guadalupe has many open OCs): supplier name or Num Oc; filters the buttons in place (pdFiltrar)
   const ocsDe=name=>{ const p=provs.get(normName(name)); return p?[...p.pend, ...p.rec].map(o=>o.num_oc||'').join(' '):''; };
   const total=abiertas.length+provs.size;
@@ -1712,7 +1721,7 @@ function pdStepHtml(){
   const btn=(name, sub, cls='', buscar=true, fijo=false)=>{ INI._provList.push(name);
     const dq=buscar?normName(name+' '+ocsDe(name)):'';
     return `<button class="choice pd-prov ${cls}${buscar && total>=5 && !fijo?' oculto':''}"${buscar?` data-q="${escapeHtml(dq)}"`:''}${fijo?' data-fijo="1"':''} onclick="pdPickProvIdx(${INI._provList.length-1})"><span>${escapeHtml(name)}</span><span class="pd-sub">${sub}</span></button>`; };
-  let h='';
+  let h=h0;
   if(total>=5) h+=`<div style="margin-bottom:8px"><input id="pd-buscar" class="text-input" type="search" placeholder="Buscar proveedor u OC" autocomplete="off" value="${escapeHtml(INI.pdQ)}" oninput="pdFiltrar(this.value)"></div>
     <div id="pd-buscar-nada" class="muted" style="margin-bottom:8px;display:none">Ningún proveedor u OC coincide.</div>`;
   if(abiertas.length) h+=`<div class="pd-list">`+abiertas.map(a=>btn(a.name, `<span class="tag orange">recepción abierta</span> desde ${a.s.fecha===t?'hoy':fechaLarga(a.s.fecha)} ${localHM(new Date(a.s.abierta))}`, '', true, true)).join('')+`</div>`;
@@ -1842,9 +1851,231 @@ function pdBuildEnvio({ slug, prov, area, ocs, d, session_id, session_fecha, rec
 }
 const pdFirma=lines=>lines.map(l=>l.sku_key+'='+l.esperado+'@'+(l.caducidad_min||'')).sort().join('|');
 
+/* ════════════════════════════════════════════════════════════════════════════════════
+   REPOSICIONES (reposiciones-plan.md, 2026-12-08, Jose) — a supplier comes back with our FDR and delivers what we were
+   owed instead of a credit note. Owed = the FDR's lines we wanted, were charged for and didn't get (rechazo Fecha corta /
+   Dañado / Otro, «No llegó»), minus what earlier reposiciones of the same reception received. Never «Más de lo pedido» or
+   «No solicitado». The FDR carries «FDR{epochMs}» (fdrCodigo): scanning it here finds the original reception.
+   Each reposición is its own reception in área pd-{prov}--rp (so it can be open beside the supplier's next OC), modo
+   botones, no invoice, no bridge reads. Pilot: CH Guadalupe. No time limit.
+   ════════════════════════════════════════════════════════════════════════════════════ */
+const REPOS_HUBS=['ch-guadalupe'];
+function rpHubOk(slug){ return !!slug && (REPOS_HUBS.includes(slug) || (IS_LOCAL && slug==='test-hub') || !!DEMO); }
+function rpArea(prov){ return pdArea(prov)+'--rp'; }
+function isRpArea(a){ return /^pd-.+--rp$/.test(String(a||'')); }
+function isRp(){ return !!(S.envio && S.envio.reposicion); }
+const RP_MOTIVOS=new Set(['Fecha corta','Producto dañado','Otro','No llegó']);
+// Closed reposiciones of one original reception (latest state per session: reabrir / borrar drop it)
+async function rpPrevias(hub, sid){
+  const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(hub)}&area=like.pd-*--rp&tipo=in.(cerrar,admin)&select=session_id,fecha,tipo,detalle,ts&order=id.desc`);
+  const seen=new Map();
+  for(const e of evs){ if(seen.has(e.session_id)) continue; const d=e.detalle||{};
+    if(e.tipo==='cerrar') seen.set(e.session_id, Object.assign({ ts:e.ts, fecha:e.fecha, session_id:e.session_id }, d));
+    else if(d.accion==='reabrir' || d.accion==='borrar') seen.set(e.session_id, null); }
+  return [...seen.values()].filter(c=>c && c.repone && c.repone.session_id===sid).sort((a,b)=>Date.parse(a.ts)-Date.parse(b.ts));
+}
+// The original reception's owed products. info = its cerrar (listCerradas shape). → { info, items, previas, env, folio }
+async function rpCargarOrig(info){
+  const csv=await sbFetch(info.reporte);
+  const { rows, pdRep }=rvParse(csv, info); if(!pdRep) throw new Error('no es una recepción de proveedor');
+  const [fe, previas, env]=await Promise.all([
+    pgSelect('rec_events', `session_id=eq.${encodeURIComponent(info.session_id)}&tipo=eq.factura&select=detalle&order=id.desc&limit=1`),
+    rpPrevias(info.hub, info.session_id),
+    info.envio ? sbFetch(info.envio).then(t=>JSON.parse(t)).catch(()=>null) : Promise.resolve(null) ]);
+  const fd=fe.length?fe[0].detalle:null, fac=fd && !fd.manual ? fd : null; // same review the FDR prints (fdrPrep)
+  const envBy=new Map(((env&&env.lines)||[]).map(l=>[l.sku_key, l]));
+  const by=new Map();
+  for(const x of fdrItems(rows, fac)){
+    if(!RP_MOTIVOS.has(x.motivo)) continue;
+    const r=x.r, k=rvSkuOf(r);
+    let n=x.n; if(n==null) n=round2(Math.max(0, (x.ped||r.env||0)-(r.rec||0))); // Kg / unread quantity: what the OC lacked
+    if(!(n>0)) continue;
+    const g=by.get(k) || { sku_key:k, producto:r.producto, barcode:r.barcode||'', kgpz:r.kgpz||'Pz', pack:r.pack||0, temp:r.temp||'', fdr:0, rep:0, motivos:[], env:envBy.get(k)||null };
+    g.fdr=round2(g.fdr+n); g.motivos.push({ motivo:x.motivo, n }); by.set(k, g);
+  }
+  for(const p of previas) for(const l of p.lineas_todas||[]){ const g=by.get(l.sku_key); if(g && !l.no_solicitado) g.rep=round2(g.rep+(Number(l.recibido)||0)); }
+  const items=[...by.values()].map(g=>Object.assign(g, { debe:round2(Math.max(0, g.fdr-g.rep)) }));
+  let folio=''; try{ const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }); for(const r of p.data||[]){ folio=pickCol(r,'Folio factura')||''; if(folio) break; } }catch(_){}
+  return { info, items, previas, env, folio, conFactura:!!fac };
+}
+// Caducidad mínima for today: the same shelf-life days the OC asked for (caducidad_min − the OC's delivery date)
+function rpCaducidad(l, env){
+  if(!l || !l.caducidad_min) return '';
+  const fe=((env&&env.orden&&env.orden.fechas_entrega)||[]).filter(Boolean).sort()[0] || (env&&env.session_fecha);
+  if(!fe) return l.caducidad_min;
+  const vida=daysBetween(fe, l.caducidad_min);
+  return vida>0 ? addDaysStr(todayStr(), vida) : l.caducidad_min;
+}
+const rpProv=info=>info.proveedor||areaName(info.area);
+const rpQ=(v, g)=>g.pack?pkTxt(v, g):`${fmtQty(v, g.kgpz)} ${unitOf(g.kgpz)}`;
+const RP_MOT_CORTO={ 'Fecha corta':'Fecha corta', 'Producto dañado':'Dañado', 'Otro':'Otro', 'No llegó':'No llegó' };
+
+/* ── Inicio: Proveedor directo → hub → receptor → «Reposición». INI.rp = { q, lista, sel } (memory only, rule 7).
+   sel: undefined · 'cargando' · { error } · rpCargarOrig's answer + abierta ── */
+function rpAbrir(){ INI.rp={ q:'', lista:undefined, sel:undefined }; INI.prov=null; INI.area=null; renderInicio(); setTimeout(()=>{ const el=document.getElementById('rp-scan'); if(el) el.focus(); }, 50); }
+function rpSalir(){ INI.rp=null; renderInicio(); }
+function rpOtra(){ INI.rp.sel=undefined; renderInicio(); setTimeout(()=>{ const el=document.getElementById('rp-scan'); if(el) el.focus(); }, 50); }
+let _rpScanT=null;
+function rpScanInput(el, enter){
+  clearTimeout(_rpScanT);
+  const v=String(el.value||'').trim();
+  if(enter || /^FDR\d{13}$/i.test(v)){ if(v){ el.value=''; rpBuscarCodigo(v); } return; }
+  _rpScanT=setTimeout(()=>{ const w=String(el.value||'').trim(); if(/^(FDR)?\d{12,14}$/i.test(w)){ el.value=''; rpBuscarCodigo(w); } }, SCAN_AUTO_SUBMIT_MS);
+}
+async function rpBuscarCodigo(raw){
+  const m=String(stripScanArtifacts(raw)||raw).trim().toUpperCase().match(/^(?:FDR)?(\d{12,14})$/);
+  if(!m){ toast('Ese no es el código de un Formato de devolución', 3500); return; }
+  INI.rp.sel='cargando'; renderInicio();
+  try{
+    const evs=await pgSelectAll('rec_events', `session_id=like.*__${m[1]}&tipo=in.(cerrar,admin)&select=*&order=id.desc`);
+    const ev=evs.find(e=>e.tipo==='cerrar' || (e.detalle && /^(reabrir|borrar)$/.test(e.detalle.accion)));
+    if(!ev) return rpError('No se encontró la recepción de este formato. Revisa que sea un Formato de devolución de Calii.');
+    if(ev.tipo!=='cerrar') return rpError('La recepción de este formato se reabrió o se borró. Pide a Admin que la revise.');
+    const info=Object.assign({ ts:ev.ts, fecha:ev.fecha, hub:ev.hub, area:ev.area, receptor:ev.receptor, session_id:ev.session_id }, ev.detalle||{});
+    if(info.hub!==INI.hub) return rpError(`Este formato es de ${hubName(info.hub)}, no de ${hubName(INI.hub)}.`);
+    await rpSeleccionar(info);
+  }catch(e){ rpError(isNetErr(e)?'Sin conexión: no se pudo buscar el formato.':'No se pudo buscar el formato ('+e.message+').'); }
+}
+function rpError(msg){ if(INI.rp){ INI.rp.sel={ error:msg }; renderInicio(); } }
+async function rpSeleccionar(info){
+  if(info.reposicion && info.repone){ // a reposición's own report: go to its original
+    const o=await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(info.repone.session_id)}&tipo=eq.cerrar&select=*&order=id.desc&limit=1`);
+    if(!o.length) return rpError('No se encontró la recepción original.');
+    info=Object.assign({ ts:o[0].ts, fecha:o[0].fecha, hub:o[0].hub, area:o[0].area, receptor:o[0].receptor, session_id:o[0].session_id }, o[0].detalle||{});
+  }
+  INI.rp.sel='cargando'; renderInicio();
+  try{
+    const r=await rpCargarOrig(info);
+    const act=await findActiveEnvio(INI.hub, rpArea(rpProv(info)));
+    r.abierta=act.data && !act.closed && !act.offline ? act : null;
+    if(INI.rp) { INI.rp.sel=r; renderInicio(); }
+  }catch(e){ rpError(isNetErr(e)?'Sin conexión: no se pudo leer la recepción.':'No se pudo leer la recepción ('+e.message+').'); }
+}
+// Fallback: an FDR printed before the code → search the hub's closed supplier receptions by OC or supplier
+async function rpBuscarTexto(v){
+  INI.rp.q=v||'';
+  if(INI.rp.lista===undefined){
+    INI.rp.lista=null;
+    try{ INI.rp.lista=(await listCerradas(INI.hub, 'pd', 400)).filter(r=>!r.parcial && !r.reposicion && !isRpArea(r.area)); }catch(_){ INI.rp.lista='err'; }
+  }
+  const el=document.getElementById('rp-hits'); if(el) el.innerHTML=rpHitsHtml();
+}
+function rpHitsHtml(){
+  const L=INI.rp.lista, q=normName(INI.rp.q);
+  if(q.length<2) return '';
+  if(L===null || L===undefined) return '<div class="muted">Buscando…</div>';
+  if(L==='err') return '<div class="err-box">Sin conexión para buscar.</div>';
+  const hits=L.filter(r=>normName(rpProv(r)+' '+(r.num_oc||[]).join(' ')).includes(q)).slice(0, 12);
+  if(!hits.length) return '<div class="muted">Ninguna recepción cerrada coincide.</div>';
+  INI.rp._hits=hits;
+  return hits.map((r,i)=>`<button class="res-item" onclick="rpSeleccionar(INI.rp._hits[${i}])"><div style="flex:1"><div class="res-name">${escapeHtml(rpProv(r))} · ${fechaLarga(r.fecha)}</div>
+    <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}recibió ${escapeHtml((r.receptores||[r.receptor]).join(', '))}</div></div><span style="font-size:20px">›</span></button>`).join('');
+}
+function rpPanelHtml(){
+  const R=INI.rp, P=INI.pd;
+  let h=`<div class="info-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">Reposición</b><button class="link-btn" style="margin:0;padding:8px 4px" onclick="rpSalir()">Salir</button></div>`;
+  const abiertas=P && P.repos ? [...P.repos.values()] : [];
+  if(abiertas.length && !(R.sel && R.sel.info)) h+=`<div class="pd-list">`+abiertas.map(s=>`<button class="choice pd-prov" onclick="rpContinuar('${escapeHtml(s.area)}')"><span>${escapeHtml(s.proveedor||areaName(s.area))}</span><span class="pd-sub"><span class="tag orange">reposición abierta</span> desde ${s.fecha===todayStr()?'hoy':fechaLarga(s.fecha)} ${localHM(new Date(s.abierta))}</span></button>`).join('')+`</div>`;
+  if(R.sel===undefined){
+    return h+`<div class="step-title" style="margin-top:4px">Escanea el código del Formato de devolución</div>
+      <div style="display:flex;gap:8px"><input id="rp-scan" class="text-input" placeholder="Código FDR…" autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="rpScanInput(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();rpScanInput(this,true)}">
+        <button class="icon-btn" onclick="openCamera()" title="Escanear con la cámara" aria-label="Escanear con la cámara"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/></svg></button></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">Está arriba de la tabla del formato que trae el proveedor. Solo se acepta lo que el formato dice que se debe.</div>
+      <div class="step-title" style="margin-top:16px">¿El formato no tiene código?</div>
+      <input class="text-input" type="search" placeholder="Busca la OC o el proveedor" autocomplete="off" value="${escapeHtml(R.q)}" oninput="rpBuscarTexto(this.value)">
+      <div id="rp-hits" style="margin-top:6px">${rpHitsHtml()}</div>`;
+  }
+  if(R.sel==='cargando') return h+`<div class="muted">Buscando la recepción…</div>`;
+  if(R.sel.error) return h+`<div class="err-box">${escapeHtml(R.sel.error)}</div><button class="btn btn-secondary btn-block" onclick="rpOtra()">Escanear otro formato</button>`;
+  const { info, items, previas, abierta, conFactura }=R.sel, prov=rpProv(info), debe=items.filter(g=>g.debe>0);
+  h+=`<div class="info-card"><b>${escapeHtml(prov)}</b> · entrega del ${fechaLarga(info.fecha)}
+    <div class="muted" style="font-size:13px">${info.num_oc&&info.num_oc.length?'OC '+escapeHtml(info.num_oc.join(', '))+' · ':''}${R.sel.folio?'Factura '+escapeHtml(R.sel.folio)+' · ':''}recibió ${escapeHtml((info.receptores||[info.receptor]).join(', '))}</div></div>`;
+  if(previas.length) h+=`<div class="note">Ya ${previas.length===1?'hubo una reposición':`hubo ${previas.length} reposiciones`} de esta entrega (${previas.map(p=>fechaLarga(p.fecha)).join(', ')}). Abajo solo queda lo que falta.</div>`;
+  if(!conFactura) h+=`<div class="note">La factura de esta entrega no se revisó: solo se reponen los rechazos.</div>`;
+  if(!items.length) return h+`<div class="info-card">Esta entrega no tiene nada que reponer: el formato no tiene rechazos ni productos que no llegaron.</div><button class="btn btn-secondary btn-block" onclick="rpOtra()">Escanear otro formato</button>`;
+  if(!debe.length) return h+`<div class="info-card"><b>Ya se repuso todo.</b> No queda nada pendiente de esta entrega.</div><button class="btn btn-secondary btn-block" onclick="rpOtra()">Escanear otro formato</button>`;
+  h+=`<div class="step-title" style="margin-top:4px">Lo que se debe · ${debe.length} producto${debe.length===1?'':'s'}</div>`
+    +debe.map(g=>`<div class="ritem"><div class="ritem-row">${imgTag(g.barcode, g.producto, 'thumb')}<div class="ritem-main"><div class="ritem-name">${nameHtml(g.producto)}</div>
+      <div class="ritem-meta">${g.motivos.map(m=>`${RP_MOT_CORTO[m.motivo]||m.motivo} ${rpQ(m.n, g)}`).join(' · ')}${g.rep>0?` · ya llegaron ${rpQ(g.rep, g)}`:''}</div></div>
+      <div class="ritem-qty">${fmtQty(g.debe, g.kgpz)} <small>${g.pack?pkU(g.debe, g):unitOf(g.kgpz)}</small></div></div></div>`).join('');
+  if(abierta){
+    const mismo=abierta.data.reposicion && abierta.data.reposicion.session_id===info.session_id;
+    return h+(mismo?`<div class="info-card" style="margin-top:8px"><b>Reposición abierta</b> desde ${abierta.data.session_fecha===todayStr()?'hoy':'el '+fechaLarga(abierta.data.session_fecha)}, ${localHM(new Date(abierta.data.uploadedAt))}${abierta.data.receptor?' · '+escapeHtml(abierta.data.receptor):''}</div>`
+        :`<div class="warn-box" style="margin-top:8px">Hay una reposición abierta de <b>${escapeHtml(prov)}</b> de otra entrega (${fechaLarga(abierta.data.reposicion?abierta.data.reposicion.fecha:abierta.data.session_fecha)}). Termínala antes de empezar esta.</div>`)
+      +`<button class="btn btn-primary btn-block" onclick="rpContinuar('${escapeHtml(rpArea(prov))}')">Continuar reposición abierta</button><button class="link-btn" onclick="rpOtra()">Escanear otro formato</button>`;
+  }
+  return h+`<button class="btn btn-primary btn-block" style="margin-top:8px" ${INI.rpBusy?'disabled':''} onclick="rpEmpezar()">${INI.rpBusy?'Preparando…':'Empezar reposición'}</button><button class="link-btn" onclick="rpOtra()">Escanear otro formato</button>`;
+}
+async function rpContinuar(area){
+  try{
+    const a=await findActiveEnvio(INI.hub, area);
+    if(!a.data || a.closed){ toast('Esa reposición ya se cerró'); if(INI.rp){ INI.rp.sel=undefined; } pdLoad(); return; }
+    INI.area=area; INI.active=a; openRecibir(a.data, { parciales:0 });
+  }catch(e){ toast(isNetErr(e)?'Sin conexión':'No se pudo abrir ('+e.message+')'); }
+}
+async function rpEmpezar(){
+  const sel=INI.rp && INI.rp.sel; if(INI.rpBusy || !sel || !sel.info) return;
+  const { info, env }=sel, prov=rpProv(info), slug=INI.hub, area=rpArea(prov);
+  INI.rpBusy=true; renderInicio();
+  try{
+    const prev=await findActiveEnvio(slug, area);
+    if(prev.offline) throw new TypeError('offline');
+    if(prev.data && !prev.closed){ sel.abierta=prev; toast('Ya hay una reposición abierta de este proveedor: continúala'); return; }
+    const fresh=await rpCargarOrig(info); // another phone may have closed a reposición meanwhile
+    const debe=fresh.items.filter(g=>g.debe>0);
+    if(!debe.length){ INI.rp.sel=Object.assign(fresh, { abierta:null }); toast('Ya se repuso todo'); return; }
+    const now=serverNow(), fecha=localDateStr(now), epochMs=now.getTime(), session_id=`${slug}__${area}__${fecha}__${epochMs}`;
+    const lines=debe.map((g,i)=>{ const l=g.env||{};
+      return { rowIndex:i, producto:g.producto, barcode:cleanBC(g.barcode).replace(/\s+/g,''), sku_key:g.sku_key, kgpz:g.kgpz, esperado:g.debe,
+        vida_dias:null, caducidad_min:rpCaducidad(l, env), temp:String(l.temp||g.temp||''), sku_marca:l.sku_marca||'', categoria:'', nuevo:l.nuevo||undefined,
+        pack_en:g.pack?'paquetes':undefined, motivo_fdr:g.motivos.map(m=>m.motivo).join(', '), fdr:g.fdr, repuesto:g.rep||undefined }; });
+    const data={ v:1, origen:'proveedor', modo:'botones', hub:slug, area, fecha, epochMs, uploadedAt:now.toISOString(), receptor:INI.receptor, sourceFile:'', session_id, session_fecha:fecha,
+      reposicion:{ session_id:info.session_id, fecha:info.fecha, num_oc:info.num_oc||[], proveedor:prov, reporte:info.reporte, folio:fresh.folio||'' },
+      orden:{ proveedor:prov, ocs:[], num_oc:info.num_oc||[], fechas_entrega:[], leido:null, comercial:info.comercial||'', comprador:info.comprador||'' },
+      stats:{ lineas:lines.length, kg:lines.filter(l=>l.kgpz==='Kg').length, sinCodigo:lines.filter(l=>!l.barcode).length, catalogo:0, renglones:lines.length },
+      lines, catalogo:[] };
+    data._path=`envios/${slug}/${area}/${fecha}__${epochMs}.json`;
+    await sbUpload(data._path, JSON.stringify(data), 'application/json');
+    INI.area=area;
+    openRecibir(data);
+    recordEvent(makeEvent('abrir', { detalle:{ envio:data._path, origen:'proveedor', reposicion:true, repone:{ session_id:info.session_id, fecha:info.fecha, num_oc:info.num_oc||[] },
+      proveedor:prov, num_oc:info.num_oc||[], lineas:lines.length } }));
+    toast(`✓ Reposición de ${prov}`);
+  }catch(e){
+    toast(isNetErr(e)?'Sin conexión: no se pudo empezar. Intenta de nuevo.':'No se pudo empezar ('+e.message+')', 4500);
+  }finally{ INI.rpBusy=false; if(screenActive('screen-inicio')) renderInicio(); }
+}
+// Recibir's banner on a reposición: what it repays (no bridge, no invoice)
+function rpRecibirBannerHtml(){
+  const r=S.envio.reposicion;
+  return `<div class="info-card"><b>Reposición</b> de la entrega del ${fechaLarga(r.fecha)}${r.num_oc&&r.num_oc.length?' · OC '+escapeHtml(r.num_oc.join(', ')):''}
+    <div class="muted" style="font-size:13px">Solo lo que se debe. Revisa la caducidad mínima de hoy: si otra vez no pasa, recházalo.</div></div>`;
+}
+/* ── Closed views: the original says how much was repaid; a reposición says what it repaid ── */
+function rpHeadHtml(I){
+  const r=I.repone||{};
+  return `<div class="info-card"><b>Reposición</b> de la entrega del ${r.fecha?fechaLarga(r.fecha):'—'}${r.num_oc&&r.num_oc.length?' · OC '+escapeHtml(r.num_oc.join(', ')):''}
+    <div class="muted" style="font-size:13px">Registra en el sistema el Recibido de esta reposición contra la orden original.</div></div>`;
+}
+let _rpBoxTok=0;
+async function rpBoxLoad(I){
+  const el=document.getElementById('rp-box'); if(!el) return;
+  if(I.reposicion){ el.innerHTML=rpHeadHtml(I); return; }
+  const tok=++_rpBoxTok;
+  try{
+    const r=await rpCargarOrig(I); if(tok!==_rpBoxTok) return;
+    const box=document.getElementById('rp-box'); if(!box) return;
+    if(!r.items.length){ box.innerHTML=''; return; }
+    const debe=r.items.filter(g=>g.debe>0), hechos=r.items.length-debe.length;
+    box.innerHTML=`<div class="info-card"><b>Reposición · ${hechos} de ${r.items.length} producto${r.items.length===1?'':'s'} repuesto${r.items.length===1?'':'s'}</b>
+      <div class="muted" style="font-size:13px">${r.previas.length?`${r.previas.length} reposición${r.previas.length===1?'':'es'}: ${r.previas.map(p=>fechaLarga(p.fecha)).join(', ')}.`:'El proveedor aún no repone nada del formato de devolución.'}</div>
+      ${debe.length?`<div style="margin-top:6px">${debe.map(g=>`<div class="fac-item"><span>${escapeHtml(g.producto)}<br><small class="muted">${g.motivos.map(m=>RP_MOT_CORTO[m.motivo]||m.motivo).join(', ')}${g.rep>0?` · ya llegaron ${rpQ(g.rep,g)}`:''}</small></span><b>${rpQ(g.debe,g)}</b></div>`).join('')}</div>`:'<div style="margin-top:4px">Ya se repuso todo.</div>'}</div>`;
+  }catch(_){ const box=document.getElementById('rp-box'); if(box && tok===_rpBoxTok) box.innerHTML=''; }
+}
+
 /* ── Recibir extras (§6.3): live contacts, re-read, other open orders of the same supplier ── */
 async function pdRecibirLive(){
-  if(!isPd()) return;
+  if(!isPd() || isRp()) return;
   const sid=S.session.id, prov=S.envio.orden.proveedor;
   try{
     const [d, ses]=await Promise.all([ pdFetch(S.hub, { prov }), pdSesiones(S.hub).catch(()=>null) ]);
@@ -1907,6 +2138,7 @@ function pdOrdenDudosa(){
   return seen.filter(k=>!S.lines.has(k)).length>=3;
 }
 function pdRecibirBannerHtml(){
+  if(isRp()) return rpRecibirBannerHtml();
   const o=S.envio.orden, c=pdContactoFrom(o);
   let h='';
   if(pdOrdenDudosa()) h+=`<div class="warn-box"><b>Parece que la orden no corresponde a esta entrega.</b> ${c.txt.replace(/^c/,'C')}.${c.links}
@@ -2244,7 +2476,7 @@ function openRecibir(data, opts={}){
   S.pdOtras=[]; S.pdBusy=false; S.pdTab='scan'; S.pdEdit=null; S.pdForm=null; S.pdFoco=null; S.pdCod=null; S.pdPackAns=new Map(); const pq=document.getElementById('pd-q'); if(pq) pq.value='';
   syncServerEvents().then(()=>{ if(opts.revisar && revisarItems().length) openRevisar(); });
   pdRecibirLive();
-  if(isPd()) facInit(S.session.id, S.hub);
+  if(isPd() && !isRp()) facInit(S.session.id, S.hub);
   flushOutbox();
   if(!opts.noStale) staleCheck();
 }
@@ -2364,7 +2596,7 @@ function renderRecibir(){
     ? `<div class="muted" style="text-align:center">Para cerrar la recepción, primero sube el archivo del envío.</div>`
     : (isPd()?'':`<button class="btn btn-secondary btn-block" style="margin-bottom:10px" onclick="openParcial()">Cerrar entrega parcial (sigo después)</button>`)
       +`<button class="btn btn-primary btn-block" onclick="openResumen()">${isPd()?'Terminar revisión física':'Terminé todo: revisar y cerrar'}</button>`
-      +(isPd()?`<button class="link-btn" ${S.pdBusy?'disabled':''} onclick="pdReleerRecepcion()">${S.pdBusy?'Leyendo la orden…':'Volver a leer la orden'}</button>`:'');
+      +(isPd()&&!isRp()?`<button class="link-btn" ${S.pdBusy?'disabled':''} onclick="pdReleerRecepcion()">${S.pdBusy?'Leyendo la orden…':'Volver a leer la orden'}</button>`:'');
   const B=pdBotones();
   for(const id of ['rec-row2','rec-canastas','card-area','recent-title','recent-list']) document.getElementById(id).style.display=B?'none':'';
   document.getElementById('pd-lista').style.display=B && !paso?'':'none';
@@ -2378,8 +2610,8 @@ function renderRecibir(){
     const rs=pdBRows().filter(r=>!r.pns && !r.autoNofac), done=rs.filter(r=>!r.pend).length;
     document.getElementById('rec-progress').innerHTML=`<b>${done}</b> / ${rs.length} productos revisados`;
     document.getElementById('rec-bar').style.width=(rs.length?Math.round(done*100/rs.length):0)+'%';
-    if(!S.closedInfo) document.getElementById('rec-footer').innerHTML=`<button class="btn btn-primary btn-block" onclick="openResumen()">Terminar revisión física</button>`
-      +`<button class="link-btn" ${S.pdBusy?'disabled':''} onclick="pdReleerRecepcion()">${S.pdBusy?'Leyendo la orden…':'Volver a leer la orden'}</button>`;
+    if(!S.closedInfo) document.getElementById('rec-footer').innerHTML=`<button class="btn btn-primary btn-block" onclick="openResumen()">${isRp()?'Terminar reposición':'Terminar revisión física'}</button>`
+      +(isRp()?'':`<button class="link-btn" ${S.pdBusy?'disabled':''} onclick="pdReleerRecepcion()">${S.pdBusy?'Leyendo la orden…':'Volver a leer la orden'}</button>`);
     pdBListRender();
   }
   renderCard(); renderRecent(); renderNet(); pdFinRender();
@@ -2444,6 +2676,7 @@ function resolveCode(raw){
 }
 async function processScan(raw, metodo){
   if(screenActive('screen-acomodo')){ acoScan(raw, metodo); return; }
+  if(screenActive('screen-inicio')){ if(INI.rp && INI.rp.sel===undefined) rpBuscarCodigo(raw); return; } // Reposición: the FDR's code (camera)
   const code=stripScanArtifacts(raw); if(!code || overlayOpen()) return;
   if(code.length<4){ toast('Escaneo incompleto — vuelve a escanear'); return; } // no real barcode is this short
   if(S.closedInfo){ toast('Esta recepción ya se cerró'); return; }
@@ -3284,6 +3517,7 @@ function pdObjDe(sku){ const l=S.lines.get(sku); if(!l) return 0; const o=pdObjO
    pack_dudoso when it wasn't an exact match) and holds while the OC number is the same.
    pedido_en 'piezas' = an order written in piezas for a product sold in paquetes: logged for Admin → Proveedores. ── */
 function pdPackAnswer(l){
+  if(l.pack_en) return { en:l.pack_en, fuente:'reposicion', exacto:true }; // a reposición's line: already in paquetes
   const m=S.pdPackAns && S.pdPackAns.get(l.sku_key); if(m && round2(m.oc)===round2(l.esperado)) return m;
   let a=null; for(const e of S.events) if(e.tipo==='confirmacion' && e.sku_key===l.sku_key && e.detalle && e.detalle.pedido_en && round2(Number(e.detalle.pedido))===round2(l.esperado))
     a={ en:e.detalle.pedido_en, fuente:e.detalle.pack_fuente||null, exacto:!e.detalle.pack_dudoso };
@@ -3402,7 +3636,7 @@ function pdBLineHtml(r){
       +(r.deMas>0&&!rf?`<div class="ritem-meta" style="color:var(--c-ink);font-weight:700;margin-top:4px">La factura cobra ${pkTxt(r.fac,r)} y la OC pide ${pkTxt(r.pedido,r)}: recibe ${pkTxt(P,r)}; lo de más se regresa y se quita de la factura.</div>`:'')
       +(r.revisarFac?`<div class="ritem-meta" style="margin-top:4px">Se revisa contra la OC: ${r.revisarFac==='kg'?'se pide en kg':'la cantidad de la factura no se leyó bien'}.</div>`:'')
       +(r.nofac && !S.closedInfo && (S.pdEdit===r.sku || S.pdFoco===r.sku)?`<div class="pdb-pns"><b>Producto sí pedido, no viene en la factura</b>Acepta ${r.packFalta?'hasta lo pedido':'hasta '+pkTxt(r.pedido,r)} y pide que modifiquen la factura para incluirlo.</div>`:'');
-  } else if(!r.pns) h+=`<div class="pdb-ped">${r.packFalta && (r.pend || S.pdEdit===r.sku)?ocRaw:'<span>Pedido</span>'+pb(P)}${tc}</div>`;
+  } else if(!r.pns) h+=`<div class="pdb-ped">${r.packFalta && (r.pend || S.pdEdit===r.sku)?ocRaw:`<span>${isRp()?'Se debe':'Pedido'}</span>`+pb(P)}${tc}</div>`;
   if(!r.pns) h+=(r.cad && (r.pend || S.pdEdit===r.sku || S.pdFoco===r.sku)?`<div class="pdb-cad"><small>Caducidad mínima</small><b>${dmy(r.cad)}</b></div>`:'');
   const codMal=!S.closedInfo && S.pdFoco===r.sku && S.pdCod && S.pdCod.sku===r.sku && !S.pdCod.ci
     ? `<button class="link-btn" style="margin-top:4px" onclick="pdBCodMal()">¿No es este producto? Código incorrecto en sistema · buscar por nombre</button>` : '';
@@ -3554,7 +3788,7 @@ function pdBGuardar(sku){
     // when the number divides the order (c = P/n is offered as the guess: the whole order in n cases) or is half of it or
     // less (no guess). «Paquetes de otro tamaño» asks the piezas per paquete, so 4 cases of 12 on an OC of 60 is 48, not
     // «4 de 15» (2026-12-02). Pz lines that aren't N-packs only. Past data: no short delivery under half that didn't divide.
-    if(!N && !f.caja && l.kgpz!=='Kg' && n>0 && Number.isInteger(n) && Number.isInteger(P) && (P%n===0 || n*2<=P)){
+    if(!N && !f.caja && !isRp() && l.kgpz!=='Kg' && n>0 && Number.isInteger(n) && Number.isInteger(P) && (P%n===0 || n*2<=P)){
       f.caja={ n, c:P%n===0?P/n:null, otra:false }; pdBRerender(); return; }
     pdMarcar(sku, 'faltante', Object.assign({ recibido:n, llegaron:n, faltan:round2(P-n) }, x.capturado_pz!=null?{ capturado_pz:x.capturado_pz }:{}));
     toast(`✓ ${l.producto}: ${n>0?`llegaron ${N?pkPlano(n,L):q(n)+' '+u}`:'no llegó'}`);
@@ -3748,9 +3982,9 @@ function pdFinRender(){
   if(ns.length||dm.length) h+=`<div class="info-card"><b>Si llegó, también regrésalo</b><div class="muted">La factura lo cobra, pero la OC no lo pide.</div>${
     ns.map(x=>`<div class="fac-item"><span>${escapeHtml(x.producto)}<br><small class="muted">No está en la OC</small></span>${x.piezas!=null?`<b>${facQ(x.piezas,x)}</b>`:''}</div>`).join('')
     }${dm.map(r=>`<div class="fac-item"><span>${escapeHtml(r.producto)}<br><small class="muted">Más de lo pedido (OC ${pkTxt(r.pedido,r)})</small></span><b>${pkTxt(r.deMas,r)}</b></div>`).join('')}</div>`;
-  const can=!pend.length && !OUTBOX.length && !S.closing, conFac=!!pdFacMapa();
+  const can=!pend.length && !OUTBOX.length && !S.closing, conFac=!!pdFacMapa()||isRp(); // a reposición compares no invoice
   h+=`<button class="btn btn-primary btn-block" style="margin-top:18px;min-height:56px;font-size:17px" ${can?'':'disabled'} onclick="cerrarRecepcion()">${S.closing?'Cerrando…'
-    :pend.length?`Falta${pend.length===1?'':'n'} ${pend.length} por contestar`:OUTBOX.length?'Subiendo registros…':(dev.length?'Ya lo regresé: ':'')+(conFac?(dev.length?'cerrar recepción':'Cerrar recepción'):(dev.length?'cerrar y comparar factura':'Cerrar y comparar contra factura'))}</button>`;
+    :pend.length?`Falta${pend.length===1?'':'n'} ${pend.length} por contestar`:OUTBOX.length?'Subiendo registros…':(dev.length?'Ya lo regresé: ':'')+(conFac?(dev.length?`cerrar ${isRp()?'reposición':'recepción'}`:isRp()?'Cerrar reposición':'Cerrar recepción'):(dev.length?'cerrar y comparar factura':'Cerrar y comparar contra factura'))}</button>`;
   pdBKeepInput(()=>{ el.innerHTML=h; });
 }
 // Facturar list as Código · Producto · Recibido, tab-separated, to type it in the system
@@ -3903,7 +4137,9 @@ function pdCerrarDetalle(rows, path, receptores, cambioIgnorado){
   return { reporte:path, envio:S.envio._path, origen:'proveedor', proveedor:o.proveedor, comercial:o.comercial||undefined, comprador:o.comprador||undefined,
     ocs:o.ocs.map(x=>x.key), num_oc:o.num_oc, fechas_entrega:o.fechas_entrega, orden_cambio_ignorado:cambioIgnorado?true:undefined,
     lineas:S.lines.size, recibidas:rows.filter(r=>!r.pns && r.rec>0).length, diferencias:difs.length, receptores,
-    modo:S.envio.modo||undefined, excedente:rows.filter(r=>!r.pns && (r.exc>0||r.excFlag)).length, rechazadas:rows.filter(r=>r.rech>0).length,
+    modo:S.envio.modo||undefined,
+    reposicion:S.envio.reposicion?true:undefined, repone:S.envio.reposicion?{ session_id:S.envio.reposicion.session_id, fecha:S.envio.reposicion.fecha, num_oc:S.envio.reposicion.num_oc, folio:S.envio.reposicion.folio||undefined }:undefined,
+    excedente:rows.filter(r=>!r.pns && (r.exc>0||r.excFlag)).length, rechazadas:rows.filter(r=>r.rech>0).length,
     faltantes:rows.filter(r=>r.falt>0).length, no_solicitados:rows.filter(r=>r.pns).length,
     lineas_dif:difs.map(r=>({ sku_key:r.sku, producto:r.producto, kgpz:r.kgpz, pedido:r.pedido, contado:r.count, recibido:r.rec,
       excedente:r.exc||(r.excFlag?true:undefined), rechazadas:r.rech||undefined, motivo:r.motivo||undefined, faltante:r.falt||undefined, no_solicitado:r.pns||undefined })),
@@ -3980,7 +4216,7 @@ async function pdCerrar(){
     await flushAndWait(); if(OUTBOX.length) throw new TypeError('offline');
     await syncServerEvents();
     // §6.4 one last read of the order: warn if compras changed it. Gone from the sheet or unreachable → close with the copy we have.
-    let lectura=null; try{ lectura=await pdLeerOrden(); }catch(_){}
+    let lectura=null; if(!isRp()) try{ lectura=await pdLeerOrden(); }catch(_){} // a reposición has no order to re-read
     if(lectura && !lectura.gone && lectura.cambio){
       const v=await showModal({ title:'La orden cambió en el archivo de compras',
         html:'<p>Desde que empezaste, compras cambió productos o cantidades de esta orden. Con la orden nueva, revisa otra vez las diferencias antes de cerrar.</p>',
@@ -4352,7 +4588,7 @@ async function openRecepciones(pd){
   window._recepList=list;
   el.innerHTML='<h2>Recepciones cerradas</h2><div class="muted" style="margin-bottom:10px">Últimos 30 días, con las entregas parciales. Ábrela para registrar la recepción en el sistema.</div>'
     +(list.length?list.map((r,i)=>`<button class="res-item" onclick="openRecepcion(window._recepList[${i}],'lista')"><div style="flex:1">
-      ${isPdArea(r.area)?`<div class="res-name">${escapeHtml(r.proveedor||areaName(r.area))} · ${fechaLarga(r.fecha)}</div>
+      ${isPdArea(r.area)?`<div class="res-name">${escapeHtml(r.proveedor||areaName(r.area))} · ${fechaLarga(r.fecha)}${r.reposicion?' <span class="tag orange">reposición</span>':''}</div>
       <div class="res-sub">${r.num_oc&&r.num_oc.length?'OC '+escapeHtml(r.num_oc.join(', '))+' · ':''}cerrada ${localHM(new Date(r.ts))} · ${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.lineas||0} productos · ${r.diferencias?`<b style="color:var(--orange)">${r.diferencias} con diferencia</b>`:'sin diferencias'}</div>${acoActivo(r)?`<div class="res-sub aco-cnt" data-sid="${escapeHtml(r.session_id)}"></div>`:''}`
       :r.parcial?`<div class="res-name">${fechaLarga(r.fecha)} · <span class="tag orange">entrega parcial ${r.entrega}</span></div>
       <div class="res-sub">${r.fecha_entrega&&r.fecha_entrega!==r.fecha?fechaLarga(r.fecha_entrega)+', ':''}${localHM(new Date(r.ts))} · ${escapeHtml((r.receptores||[r.receptor]).join(', '))} · ${r.productos||0} productos en esta entrega</div>`
@@ -4400,7 +4636,7 @@ async function openRecepcion(info, from, opts={}){
   FACV=null;
   if(from==='acomodo'){ openAcomodo(); return; } // Inicio → Acomodo: no closed view, no invoice box
   renderRecepcion();
-  if(pdRep && !info.parcial && info.lineas_todas){ if(from==='comercial') facBoxSoloVer(info); else facBoxLoad(info, opts); }
+  if(pdRep && !info.parcial && info.lineas_todas && !info.reposicion){ if(from==='comercial') facBoxSoloVer(info); else facBoxLoad(info, opts); }
   if(pdRep && !info.parcial) fdrPrep(!!opts.fdr); // just closed (opts.fdr): the return form opens, ready to print
   if(PENDING_UPLOAD && from==='inicio' && info.hub===INI.hub && info.area===INI.area)
     document.getElementById('recep-body').insertAdjacentHTML('afterbegin', `<button class="btn btn-primary btn-block" style="margin-bottom:12px" onclick="resumePendingUpload()">Ahora carga el archivo nuevo (${escapeHtml(PENDING_UPLOAD.file.name)})</button>`);
@@ -4429,7 +4665,7 @@ function renderRecepcion(){
     <div class="info-card">Cerrada ${I.fecha_entrega&&I.fecha_entrega!==I.fecha?'el '+fechaLarga(I.fecha_entrega)+' ':''}a las ${localHM(new Date(I.ts))} por ${escapeHtml((I.receptores||[I.receptor]).join(', '))}<br>
       ${I.productos||0} productos en esta entrega · ${I.recibidas_total||0} de ${I.lineas||0} del envío recibidos hasta aquí
       <div class="muted" style="margin-top:4px">Lo que falta se recibe en la siguiente entrega; las diferencias se revisan al cerrar toda la recepción.</div></div>`
-    :RV.pd?pdRecepcionHead(I)+(I.lineas_todas?`<div id="fac-box">${rvSoloVer()?(RV.facRO||''):FACV&&FACV.info.session_id===I.session_id?facBoxInner():''}</div>`:'')+(acoActivo(I)?`<div id="aco-box">${acoBoxHtml(I)}</div>`:''):`<h2>Recepción del ${fechaLarga(I.fecha)}</h2>
+    :RV.pd?pdRecepcionHead(I)+(rpHubOk(I.hub)?'<div id="rp-box"></div>':'')+(I.lineas_todas&&!I.reposicion?`<div id="fac-box">${rvSoloVer()?(RV.facRO||''):FACV&&FACV.info.session_id===I.session_id?facBoxInner():''}</div>`:'')+(acoActivo(I)?`<div id="aco-box">${acoBoxHtml(I)}</div>`:''):`<h2>Recepción del ${fechaLarga(I.fecha)}</h2>
     <div class="info-card">Cerrada a las ${localHM(new Date(I.ts))} por ${escapeHtml((I.receptores||[I.receptor]).join(', '))}${I.entregas?` · en ${I.entregas} entregas`:''}<br>
       ${I.lineas||0} productos · ${I.diferencias?`<b style="color:var(--orange)">${I.diferencias} con diferencia</b>`:'sin diferencias'}${I.no_esperados?` · ${I.no_esperados} no esperado(s)`:''}${I.fecha_corta?` · <b style="color:var(--orange)">${I.fecha_corta} con fecha corta</b>`:''}${I.danadas?` · <b style="color:var(--orange)">${I.danadas} con dañadas</b>`:''}
       <div>${(I.badges||[]).map(b=>`<span class="badge-warn">${escapeHtml(b)}</span>`).join('')}</div></div>`)+`
@@ -4451,6 +4687,7 @@ function renderRecepcion(){
     ${RV.pd&&!P&&RV.from!=='admin'&&RV.from!=='comercial'?`<button class="btn btn-primary btn-block" style="margin-top:18px;min-height:56px;font-size:17px" onclick="goInicio()">Terminar e ir al menú principal</button>`:''}`;
   renderRecepcionRows();
   if(!P && acoActivo(I)) acoBoxLoad(I);
+  if(!P && RV.pd && rpHubOk(I.hub)) rpBoxLoad(I);
 }
 function renderRecepcionRows(){
   const f=RV.f, words=normName(f.q).split(' ').filter(Boolean);
@@ -4917,8 +5154,8 @@ function fdrItems(rows, d=fdrFac()){
   const Q=r=>v=>r.pack?pkPlano(v,r):`${fmtQty(v,r.kgpz)} ${unitOf(r.kgpz)}`;
   const linea=(r, x)=>{
     const q=Q(r), p=fdrPartes(x, r.rech), hechos=`Facturado: ${q(x.facturado)}, recibido: ${q(x.recibido||0)}`;
-    if(p.rechazo>0) out.push({ r, cant:q(p.rechazo), motivo:mot(r), obs:obsR(r) });
-    if(p.no_llego>0) out.push({ r, cant:q(p.no_llego), motivo:'No llegó', obs:hechos+(p.rechazo>0?`, rechazado: ${q(p.rechazo)}`:'') });
+    if(p.rechazo>0) out.push({ r, n:p.rechazo, cant:q(p.rechazo), motivo:mot(r), obs:obsR(r) });
+    if(p.no_llego>0) out.push({ r, n:p.no_llego, cant:q(p.no_llego), motivo:'No llegó', obs:hechos+(p.rechazo>0?`, rechazado: ${q(p.rechazo)}`:'') });
     // Charged above the OC (Jose, 2026-11-24): what arrived is rejected because it's more than ordered; what didn't is «No
     // solicitado», like a product outside the OC. excFlag (modo botones): it arrived, uncounted → all of it.
     if(p.de_mas>0){
@@ -4927,11 +5164,11 @@ function fdrItems(rows, d=fdrFac()){
       if(resto>0) out.push({ r, cant:q(resto), motivo:'No solicitado', obs:ob+'; lo de más no se recibió' });
     }
     // Quantity not comparable: only certain when nothing came in. Cantidad is written by hand from the invoice.
-    if(p.a_mano && !(x.recibido>0) && !(p.rechazo>0)) out.push({ r, cant:'', motivo:'No llegó', obs:'Facturado, no se recibió: escribe la cantidad de la factura' });
+    if(p.a_mano && !(x.recibido>0) && !(p.rechazo>0)) out.push({ r, n:null, ped:Number(x.pedido)||0, cant:'', motivo:'No llegó', obs:'Facturado, no se recibió: escribe la cantidad de la factura' });
   };
   for(const r of rows){
     const k=rvSkuOf(r), x=by && by.get(k);
-    if(!by){ if(r.rech>0 && !r.pns) out.push({ r, cant:Q(r)(r.rech), motivo:mot(r), obs:obsR(r) }); continue; }
+    if(!by){ if(r.rech>0 && !r.pns) out.push({ r, n:r.rech, cant:Q(r)(r.rech), motivo:mot(r), obs:obsR(r) }); continue; }
     if(r.pns){ const n=fdrNs(d, r); if(!n || ns.has(n)) continue; ns.add(n);
       const c=n.piezas!=null?n.piezas:r.exc>0?r.exc:null;
       out.push({ r, cant:c!=null?Q(r)(c):'', motivo:'No solicitado', obs:'Facturado sin estar en la orden de compra' }); }
@@ -4971,7 +5208,7 @@ function fdrFecha(ymd){ const [y,m,d]=String(ymd).split('-').map(Number); return
 // ctx = { info, rows, csv, fdrFac }: the open reception (RV) or, from the calendar, one loaded by calDocs without opening it
 async function fdrAbrir(ctx=RV){
   if(!ctx || !ctx.pd) return;
-  const I=ctx.info, items=fdrItems(ctx.rows, fdrFac(ctx)), sinFac=!fdrFac(ctx);
+  const I=ctx.info, items=fdrItems(ctx.rows, fdrFac(ctx)), sinFac=!fdrFac(ctx) && !I.reposicion; // a reposición compares no invoice
   if(!items.length){ toast('Nada que devolver en esta recepción'); return; }
   const skuDe=new Map();
   if(I.envio) try{ const env=JSON.parse(await sbFetch(I.envio)); for(const l of env.lines||[]) if(l.sku_marca) skuDe.set(l.sku_key, l.sku_marca); }catch(_){} // offline: the column stays blank
@@ -4980,7 +5217,9 @@ async function fdrAbrir(ctx=RV){
   const fila=x=>`<tr><td>${x?e(skuDe.get(rvSkuOf(x.r))||''):''}</td><td>${x?e(x.r.producto):''}</td><td>${x?e(x.r.barcode||''):''}</td><td class="n">${x?e(x.cant):''}</td><td>${x?e(x.motivo):''}</td><td>${x?e(x.obs):''}</td></tr>`;
   const filas=items.map(fila).join('')+Array.from({ length:fdrAMano().length }, ()=>fila(null)).join('');
   const hoy=localDateStr(I.ts?new Date(I.ts):serverNow());
-  const ref=[folio?`Factura: <b>${e(folio)}</b>`:'Factura: '+u('', 120), I.num_oc&&I.num_oc.length?`Orden de compra: <b>${e(I.num_oc.join(', '))}</b>`:'', `Entrega: <b>${e(fdrFecha(I.fecha))}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ');
+  if(!folio && I.repone) folio=I.repone.folio||''; // a reposición: the original delivery's invoice
+  const ref=[folio?`Factura: <b>${e(folio)}</b>`:'Factura: '+u('', 120), I.num_oc&&I.num_oc.length?`Orden de compra: <b>${e(I.num_oc.join(', '))}</b>`:'',
+    I.repone&&I.repone.fecha?`Entrega: <b>${e(fdrFecha(I.repone.fecha))}</b> &nbsp;·&nbsp; Reposición: <b>${e(fdrFecha(I.fecha))}</b>`:`Entrega: <b>${e(fdrFecha(I.fecha))}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ');
   fdrCerrar();
   document.body.insertAdjacentHTML('beforeend', `<div id="fdr" class="fdr-wrap" role="dialog" aria-label="Formato de devolución">
     <div class="fdr-bar"><button class="btn btn-secondary" onclick="fdrCerrar()">Cerrar</button><button class="btn btn-primary" onclick="fdrImprimir()">Imprimir</button></div><div class="note fdr-nota fdr-idq" id="fdr-idq"></div>${sinFac?`<div class="note fdr-nota">Aún no se revisa la factura: solo van los rechazos. Lo que la factura cobre de más, sin pedir o que no llegó se agrega al revisarla; vuelve a abrir el formato desde la recepción.</div>`:''}${fdrAMano().length?`<div class="note fdr-nota">Revisa a mano (kg o cantidad sin leer): ${e(fdrAMano().map(x=>x.producto).join(', '))}. Si la factura cobra más de lo recibido, agrégalo en un renglón vacío.</div>`:''}
@@ -4988,7 +5227,7 @@ async function fdrAbrir(ctx=RV){
       <div class="fdr-top"><div><div class="fdr-emp">${e(FDR_EMPRESA[0])}</div><div class="fdr-dir">${FDR_EMPRESA.slice(1).map(e).join('<br>')}</div></div><img class="fdr-logo" src="${FDR_LOGO}" alt="Calii"></div>
       <p>Estimado proveedor ${u(I.proveedor||areaName(I.area), 200)},</p>
       <p>Por medio de la presente, con fecha de ${u(fdrFecha(hoy), 140)}, le notificamos que los siguientes productos no han sido aceptados por nuestro departamento de Calidad por los motivos mencionados abajo. Les pedimos llevar a cabo un cambio o devolución física del producto para proceder con el pago de la factura indicada.</p>
-      <p class="fdr-ref">${ref}</p>
+      <p class="fdr-ref">${ref}</p>${fdrCodigoHtml(I)}
       <table class="fdr-t"><thead><tr><th style="width:11%">SKU Proveedor</th><th>Descripción del Producto</th><th style="width:16%">Código de barras</th><th style="width:10%">Cantidad</th><th style="width:15%">Motivo de rechazo</th><th style="width:17%">Observación</th></tr></thead>
         <tbody>${filas}</tbody></table>
       <p>Departamento de Calidad y Recibo, Calii-Market MH/CH ${u(hubName(I.hub), 180)}</p>
@@ -4996,6 +5235,14 @@ async function fdrAbrir(ctx=RV){
         <div><div class="fdr-linea"></div>Proveedor<br>(Nombre y firma)</div><div class="fdr-id" id="fdr-id"></div></div>
     </div></div>`);
   fdrIdPintar();
+}
+/* Reposiciones (reposiciones-plan §2, 2026-12-08): the FDR carries a Code 128 «FDR{epochMs}» of the reception it returns from
+   (a reposición's own FDR → its original reception: what's owed is counted there). Inicio → Reposición scans it. */
+function fdrCodigo(I){ const sid=I && (I.repone && I.repone.session_id || I.session_id); const ep=String(sid||'').split('__').pop(); return /^\d{10,}$/.test(ep)?'FDR'+ep:''; }
+function fdrCodigoHtml(I){
+  if(!rpHubOk(I && I.hub)) return '';
+  const c=fdrCodigo(I); if(!c) return '';
+  return `<div class="fdr-cb">${demoC128(c, 60)}<div class="fdr-cb-t">${c}</div><div class="fdr-cb-s">Reposición: escanea este código en Recibo</div></div>`;
 }
 // The bar above the sheet asks for the photo (screen only); the sheet shows it under the signatures
 function fdrIdPintar(){
@@ -6175,7 +6422,7 @@ async function entLoad(force){
    Admin / Comercial mark it green by hand. Event tipo 'entrada' {ok:true|false, difs, quien} on the reception's session
    (append-only, latest wins; «Quitar» = ok:false). Only for red; the differences it covered stay in e.difs. */
 function entDe(info){
-  if(!isPdArea(info.area) || info.parcial || String(info.fecha||'')<ENT_DESDE) return null;
+  if(!isPdArea(info.area) || info.parcial || info.reposicion || String(info.fecha||'')<ENT_DESDE) return null;
   const r=ENT.rows[info.hub], e=entComparar(info, r && r.data);
   if(info.session_id){ ENT.info[info.session_id]=info; e.sid=info.session_id; }
   const k=info.session_id && ENT.ok[info.session_id];
@@ -6744,7 +6991,9 @@ async function pvLoad(st){
     if(e.tipo==='cerrar'){ if(d.proveedor) PD_NAMES[e.area]=d.proveedor; seen.set(e.session_id, Object.assign({ ts:e.ts, fecha:e.fecha, hub:e.hub, area:e.area, receptor:e.receptor, session_id:e.session_id }, d)); }
     else if(d.accion==='reabrir' || d.accion==='borrar') seen.set(e.session_id, null);
   }
-  const recs=[...seen.values()].filter(Boolean).map(c=>({ info:c, prov:c.proveedor||areaName(c.area), lines:Array.isArray(c.lineas_todas)?c.lineas_todas:null, fuente:Array.isArray(c.lineas_todas)?'evento':null }));
+  // Reposiciones (Jose, 2026-12-08): the fill rate stays the original delivery's; what came later is counted apart
+  PV.rp=[...seen.values()].filter(c=>c && c.reposicion).map(c=>({ info:c, prov:c.proveedor||areaName(c.area), lines:Array.isArray(c.lineas_todas)?c.lineas_todas:[] }));
+  const recs=[...seen.values()].filter(c=>c && !c.reposicion).map(c=>({ info:c, prov:c.proveedor||areaName(c.area), lines:Array.isArray(c.lineas_todas)?c.lineas_todas:null, fuente:Array.isArray(c.lineas_todas)?'evento':null }));
   await Promise.all(recs.filter(r=>!r.lines && r.info.reporte).map(async r=>{
     if(!PV.csv.has(r.info.reporte)){ try{ PV.csv.set(r.info.reporte, pvLinesFromCsv(await sbFetch(r.info.reporte))); }catch(e){ if(isNetErr(e)) throw e; PV.csv.set(r.info.reporte, null); } }
     r.lines=PV.csv.get(r.info.reporte); if(r.lines) r.fuente='reporte';
@@ -6812,6 +7061,12 @@ function pvKpis(a){
       :'ninguna recepción tiene la factura revisada'}</span></div></div></div>`;
   if(a.pz.ped && a.kg.ped) h+=`<div class="muted" style="font-size:12px;margin:-4px 0 8px">Productos por kilo, aparte: fill rate ${pvPct(a.kg.ok, a.kg.ped)} (${fmtQty(a.kg.ok,'Kg')} de ${fmtQty(a.kg.ped,'Kg')} kg) · fecha corta ${pvPct(a.kg.fc, a.kg.ped)}</div>`;
   return h;
+}
+// «Repuesto después»: reposiciones closed in the range (prov null = all), never part of the fill rate
+function pvRepuesto(prov){
+  const L=(PV.rp||[]).filter(r=>prov==null || r.prov===prov); if(!L.length) return '';
+  let pz=0, kg=0; for(const r of L) for(const l of r.lines) if(!l.no_solicitado){ if(l.kgpz==='Kg') kg=round2(kg+(Number(l.recibido)||0)); else pz=round2(pz+(Number(l.recibido)||0)); }
+  return `Repuesto después: ${pvPl(L.length,'reposición','reposiciones')}${pz?` · ${fmtQty(pz,'Pz')} pz`:''}${kg?` · ${fmtQty(kg,'Kg')} kg`:''} (no cuenta en el fill rate)`;
 }
 // Chips for a row: only what happened, counted in productos (prod: one product, counted in times)
 function pvChips(a, prod){
@@ -6898,7 +7153,7 @@ async function admProveedores(el, m='admin'){
   const tot=pvNew(); recs.forEach(r=>pvAddRec(tot, r));
   let h=filtros;
   if(!recs.length){ el.innerHTML=h+'<div class="empty-hint" style="margin-top:12px">Sin recepciones de proveedor cerradas en este periodo.</div>'; return; }
-  h+=`<div class="muted" style="font-size:13px">${pvPl(tot.recs,'recepción','recepciones')} · ${pvPl(byProv.size,'proveedor','proveedores')} · ${pvPl(tot.prods,'producto')} pedidos</div>`+pvKpis(tot);
+  h+=`<div class="muted" style="font-size:13px">${pvPl(tot.recs,'recepción','recepciones')} · ${pvPl(byProv.size,'proveedor','proveedores')} · ${pvPl(tot.prods,'producto')} pedidos</div>`+pvKpis(tot)+(pvRepuesto(null)?`<div class="muted" style="font-size:12px;margin:-4px 0 8px">${pvRepuesto(null)}</div>`:'');
   if(tot.sinDet) h+=`<div class="warn-box">${pvPl(tot.sinDet,'recepción','recepciones')} sin detalle por producto (no se pudo leer su reporte): no cuentan en los porcentajes.</div>`;
   h+=`<div class="row2" style="margin-bottom:6px"><button class="btn btn-secondary" onclick="pvCsv('prov',null,'${m}')">CSV por proveedor</button><button class="btn btn-secondary" onclick="pvCsv('prod',null,'${m}')">CSV por producto</button></div>
     <button class="btn btn-secondary btn-block" style="margin-bottom:6px" onclick="pvCsv('rec',null,'${m}')">CSV detalle por recepción</button>`;
@@ -6906,7 +7161,7 @@ async function admProveedores(el, m='admin'){
   h+=`<div class="section-title">Proveedores · peor fill rate primero</div>`+orden.map(({p,a,i})=>`<div class="adm-row pv-row" role="button" tabindex="0" onclick="pvVer(${i},'${m}')" onkeydown="if(event.key==='Enter')pvVer(${i},'${m}')">
       <div class="pv-head"><b>${escapeHtml(p)}</b><span class="pv-fr">${pvFrTxt(a)}</span></div>${pvBar(a)}
       <div class="muted" style="font-size:12px">${pvPl(a.recs,'recepción','recepciones')} · ${pvPct(a.completas, a.prods)} de productos completos · ${escapeHtml([...a.hubs].map(hubName).join(', '))}</div>
-      <div class="pv-chips">${pvChips(a)||'<span class="tag green">Sin incidentes</span>'}</div></div>`).join('');
+      <div class="pv-chips">${pvChips(a)||'<span class="tag green">Sin incidentes</span>'}</div>${pvRepuesto(p)?`<div class="muted" style="font-size:12px">${pvRepuesto(p)}</div>`:''}</div>`).join('');
   el.innerHTML=h;
 }
 function pvDetalle(el, filtros, recs, a, m='admin'){
@@ -6917,7 +7172,7 @@ function pvDetalle(el, filtros, recs, a, m='admin'){
   const conFecha=a.recs-a.sinFecha;
   let h=`<button class="link-btn" style="margin:0 0 4px;padding-left:0" onclick="pvVolver('${m}')">← Todos los proveedores</button>${filtros}
     <h2>${escapeHtml(prov)}</h2><div class="muted" style="font-size:13px">${fechaLarga(st.pvDesde)} – ${fechaLarga(st.pvHasta)} · ${pvPl(a.recs,'recepción','recepciones')} · ${escapeHtml([...a.hubs].map(hubName).join(', '))}</div>`
-    +pvKpis(a)
+    +pvKpis(a)+(pvRepuesto(prov)?`<div class="muted" style="font-size:12px;margin:-4px 0 8px">${pvRepuesto(prov)}</div>`:'')
     +(conFecha?`<div class="muted" style="font-size:12px;margin:-4px 0 8px">Puntualidad: ${a.aTiempo} de ${conFecha} el día programado · ${a.antes} antes · ${a.tarde} tarde${a.tarde?` (promedio ${Math.round(a.diasTarde*10/a.tarde)/10} día${a.diasTarde===a.tarde?'':'s'})`:''}</div>`:'')
     +(a.sinDet?`<div class="warn-box">${pvPl(a.sinDet,'recepción','recepciones')} sin detalle por producto: no cuentan en los porcentajes.</div>`:'');
   // Weekly trend: every week of the range, Monday first
@@ -7439,6 +7694,43 @@ function demoGenerar(){
       'Una recepción de proveedor que cierres aquí aparece amarilla (nadie le ha dado entrada)',
       `Acomodo (acomodo-plan): Inicio → Proveedor directo → MH Contry → «Recepciones de proveedor cerradas» → ${pr[0]} → «Empezar a acomodar». Lista «Sin posición» primero; escanea un producto → «Lo puse aquí» / «Lo puse en otro lugar»; el avance «n de m» sale en la lista y en la recepción. Lo que va a Sorting Hub queda en este modo prueba`);
   }
+  /* ── Reposiciones (reposiciones-plan): a closed supplier reception at CH Guadalupe two days ago with an FDR, planted once
+     (DEMO.st.rpPlantado). Owed: 3 fecha corta, 2 dañadas, 1 otro, 2 «No llegó» (billed). Not owed: 2 billed above the OC. ── */
+  const rpEspera=[];
+  {
+    const T=DEMO.st.tables, ps=take(6), prov='Yogures Prueba', hub='ch-guadalupe', f=addDaysStr(hoy,-2), area=pdArea(prov);
+    const epoch=Date.parse(f+'T17:00:00.000Z'), sid=`${hub}__${area}__${f}__${epoch}`, oc='C9'+int(100000,999999);
+    const L=[ { ped:10, rec:7, rech:3, motivo:'fecha_corta', fac:10, vida:20 }, { ped:6, rec:4, rech:2, motivo:'danada', fac:6, vida:15 }, { ped:5, rec:4, rech:1, motivo:'otro', fac:5, vida:15 },
+      { ped:8, rec:6, falt:2, fac:8, vida:10 }, { ped:4, rec:4, exc:true, fac:6, vida:10 }, { ped:12, rec:12, fac:12, vida:30 } ].map((x,i)=>Object.assign(x, { p:ps[i] }));
+    if(!DEMO.st.rpPlantado){
+      const rep=`reportes/${hub}/${area}/${f}_17-00_Prueba.csv`, envio=`envios/${hub}/${area}/${f}__${epoch}.json`;
+      const lt=L.map(x=>Object.assign({ sku_key:bcKey(x.p.code), producto:x.p.producto, kgpz:'Pz', pedido:x.ped, contado:x.rec, recibido:x.rec },
+        x.rech?{ rechazadas:x.rech, motivo:x.motivo }:{}, x.falt?{ faltante:x.falt }:{}, x.exc?{ excedente:true }:{}));
+      const est=x=>x.rech?'Rechazo':x.falt?'Faltante':x.exc?'Excedente':'Completo';
+      const csv=[PD_REPORT_COLS.concat('Folio factura').map(csvCell).join(',')].concat(L.map(x=>[hubName(hub), prov, oc, f, 'Prueba', x.p.code, x.p.producto, 'Pz', x.ped, x.rec, x.exc?'Sí':'',
+        x.rech||'', x.rech?PD_MOTIVO[x.motivo]:'', x.falt||'', x.rec, dmy(addDaysStr(f, x.vida)), 'Refrigerado', est(x), '', '', '', 'YP-4471'].map(csvCell).join(','))).join('\r\n')+'\r\n';
+      DEMO.st.files[rep]={ text:csv, type:'text/csv; charset=utf-8', t:f+'T17:00:00.000Z' };
+      const env={ v:1, origen:'proveedor', modo:'botones', hub, area, fecha:f, epochMs:epoch, uploadedAt:f+'T15:00:00.000Z', receptor:'Prueba', sourceFile:'', session_id:sid, session_fecha:f,
+        orden:{ proveedor:prov, ocs:[{ num_oc:oc, fecha_entrega:f, key:oc }], num_oc:[oc], fechas_entrega:[f], leido:null, comercial:'Ana Prueba', comprador:'Luis Prueba' },
+        stats:{ lineas:L.length, kg:0, sinCodigo:0, catalogo:0, renglones:L.length },
+        lines:L.map((x,i)=>({ rowIndex:i, producto:x.p.producto, barcode:x.p.code, sku_key:bcKey(x.p.code), kgpz:'Pz', esperado:x.ped, vida_dias:null, caducidad_min:addDaysStr(f, x.vida), temp:'1', sku_marca:'YP-'+(100+i), categoria:'' })), catalogo:[] };
+      DEMO.st.files[envio]={ text:JSON.stringify(env), type:'application/json', t:f+'T15:00:00.000Z' };
+      const ev=(tipo, ts, detalle)=>T.rec_events.push({ id:DEMO.st.nextId++, session_id:sid, hub, area, fecha:f, tipo, receptor:'Prueba', device_id:'demo', ts, detalle:Object.assign({ uid:'demo-rp-'+tipo }, detalle) });
+      ev('abrir', f+'T15:00:00.000Z', { envio, origen:'proveedor', proveedor:prov, ocs:[oc], num_oc:[oc], fechas_entrega:[f], lineas:L.length });
+      ev('factura', f+'T16:59:00.000Z', { read_id:'demo-rp-fac', origen:'invoice_reader', reference:'YP-4471', desde_inicio:true,
+        lineas:L.map(x=>({ sku_key:bcKey(x.p.code), producto:x.p.producto, kgpz:'Pz', pedido:x.ped, facturado:x.fac, recibido:x.rec, de_mas:Math.max(0,x.fac-x.ped), no_fisico:Math.max(0, Math.min(x.fac,x.ped)-x.rec) })),
+        no_solicitados:[], conteo:{}, piezas:{} });
+      ev('cerrar', f+'T17:00:00.000Z', { reporte:rep, envio, origen:'proveedor', modo:'botones', proveedor:prov, comercial:'Ana Prueba', comprador:'Luis Prueba', ocs:[oc], num_oc:[oc], fechas_entrega:[f],
+        lineas:L.length, recibidas:L.length, diferencias:5, receptores:['Prueba'], excedente:1, rechazadas:3, faltantes:1, no_solicitados:0, lineas_todas:lt });
+      DEMO.st.rpPlantado={ code:'FDR'+epoch }; DEMO_SAVE();
+    }
+    rpEspera.push(`Inicio → Proveedor directo → CH Guadalupe → tu nombre → «Reposición» → escanea ${(DEMO.st.rpPlantado||{}).code} (botón de abajo o tecléalo)`,
+      `Se deben 4 productos de ${prov} (OC ${oc}): ${L[0].p.producto} 3 (fecha corta), ${L[1].p.producto} 2 (dañado), ${L[2].p.producto} 1 (otro), ${L[3].p.producto} 2 (no llegó)`,
+      `${L[4].p.producto} NO aparece: lo de más sobre la OC nunca se repone`,
+      'Caducidad mínima = hoy + los días de vida de la OC, no la de la entrega original',
+      'Cierra una reposición con algo de menos: al escanear otra vez el formato solo queda lo que falta; la recepción original dice «n de m repuestos»',
+      'El formato de devolución (Recepciones de proveedor cerradas → Yogures Prueba) trae el código FDR arriba de la tabla');
+  }
   /* ── Códigos → SKU proveedor (comercial-plan §3b): a «Sin coincidencia» CSV as Invoice Reader downloads it, planted once ── */
   const spvEspera=[];
   {
@@ -7463,7 +7755,7 @@ function demoGenerar(){
       '2 renglones de Arca sin clave: aparte en «Sin clave en la factura», sin botones',
       '«Descargar CSV para Retool» trae SKU Calii y SKU Proveedor de todos los que tienen producto; «Subir archivo» con otro CSV reemplaza la lista');
   }
-  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Lácteos Prueba','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Lácteos Prueba','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -7575,7 +7867,8 @@ function demoRender(){
     h+=`<div class="info-card" style="font-size:14px">Inicio → <b>Comercial</b> → <b>Códigos</b> (o Admin → Códigos). Ya hay escaneos con «Código incorrecto en sistema» en los últimos días.</div>
       <div class="demo-sec">Lo que la app debería marcar</div><ul class="demo-espera">${(DEMO.data.codigosEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Códigos · SKU proveedor</div><ul class="demo-espera">${(DEMO.data.spvEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
-      <div class="demo-sec">Calendario · entradas en el sistema</div><ul class="demo-espera">${(DEMO.data.entradasEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
+      <div class="demo-sec">Calendario · entradas en el sistema</div><ul class="demo-espera">${(DEMO.data.entradasEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
+      <div class="demo-sec">Reposiciones</div>${DEMO.st.rpPlantado?`<div>${demoC128(DEMO.st.rpPlantado.code)}</div><button class="btn btn-secondary btn-block" style="margin:6px 0" onclick="demoCerrar();processScan('${DEMO.st.rpPlantado.code}','camara')">Escanear el formato (en Inicio → Reposición)</button>`:''}<ul class="demo-espera">${(DEMO.data.rpEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
   } else if(DUI.tab==='archivos'){
     for(const k of ['ab','ca']){ const e=E[k];
       h+=`<div class="demo-sec">${escapeHtml(e.titulo)} · archivo de envío</div><div class="muted" style="font-size:13px">${escapeHtml(e.archivo)} · ${e.items.filter(x=>x.tipo!=='no_envio'&&x.tipo!=='desconocido').length} productos</div>

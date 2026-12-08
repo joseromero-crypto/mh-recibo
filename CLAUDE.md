@@ -338,6 +338,27 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   nuevo». Not on the OC = always returned, new or not (Jose). Modo prueba: «Lácteos Prueba» line 6 (SKU NUE001). Jose pastes
   `proveedor/apps-script.gs` and deploys a new version; until then no line carries `nuevo` and nothing changes.
 
+## Reposiciones (reposiciones-plan.md — built 2026-12-08)
+- A supplier comes back with our FDR and delivers what we were owed instead of a credit note. Pilot `REPOS_HUBS=['ch-guadalupe']`
+  (`rpHubOk`: also test-hub on localhost and any hub in Modo prueba). No time limit (Jose).
+- Owed (Jose: wanted, charged, not received) = the original reception's FDR lines (`fdrItems`, which now carry a numeric `n`) with
+  motivo Fecha corta / Producto dañado / Otro / No llegó (`RP_MOTIVOS`); never «Más de lo pedido» or «No solicitado». Minus what
+  closed reposiciones of that reception received (`rpPrevias`: `cerrar` with `repone.session_id`, latest per session). `rpCargarOrig`.
+- FDR prints Code 128 `FDR{epochMs}` of the reception (`fdrCodigo`/`fdrCodigoHtml`; a reposición's FDR → its original), via
+  `demoC128`. Inicio → Proveedor directo → hub → receptor → «Reposición» (`rpAbrir`, state `INI.rp`, `rpPanelHtml`): scan field
+  `#rp-scan` (Enter or 300 ms pause; camera → `processScan` hands off while Inicio shows the panel) → `rpBuscarCodigo` (`session_id=like.*__{epoch}`,
+  same hub only); fallback search by OC/supplier for FDRs printed before the code (`rpBuscarTexto`).
+- Its own reception, área **`pd-{prov}--rp`** (`rpArea`, `isRpArea`; `areaName` → «Reposición · {prov}»): can be open beside the
+  supplier's next OC. `pdSesiones` puts open ones in `repos` (never in `abiertas`). Envío: `origen:'proveedor'`, `modo:'botones'`, no
+  factura_primero, `reposicion:{session_id, fecha, num_oc, proveedor, reporte, folio}`, `orden.ocs:[]`; lines esperado = owed,
+  `motivo_fdr`, `pack_en:'paquetes'` (pdPackAnswer never asks), caducidad_min = today + (original caducidad_min − OC delivery date)
+  (`rpCaducidad`). `isRp()` skips the bridge (pdRecibirLive, «Volver a leer la orden», pdLeerOrden at close), the invoice strip,
+  the «¿Paquete o pieza?» guard; «Se debe» instead of «Pedido». `cerrar` adds `reposicion:true`, `repone:{session_id, fecha, num_oc, folio}`.
+- Closed views: original → `#rp-box` «Reposición · n de m productos repuestos» + what's still owed (`rpBoxLoad`); reposición → its
+  head card, no invoice box, FDR with both dates and the original folio. Recepciones list tags «reposición». `entDe` skips them.
+  Proveedores: reposiciones out of every KPI, «Repuesto después» line (`PV.rp`, `pvRepuesto`). Credit note / Retool: by hand on Slack for now.
+- Modo prueba: «Yogures Prueba» closed at CH Guadalupe 2 days ago (`DEMO.st.rpPlantado.code`), panel tab «Comercial» → Reposiciones.
+
 ## Acomodo (acomodo-plan.md — phase 1 built 2026-12-02)
 - After a supplier reception is closed, the receptor puts away what arrived: one piece of each product scanned, then «Lo puse
   aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). Pilot `ACOMODO_HUBS=['mh-contry']`,
