@@ -3193,6 +3193,12 @@ function pdRows(){
      no_solicitado → a scanned product not in the order (flag only, goes back); quitado undoes it.
    Rows have the shape pdRow gives, so Resumen, the report, cerrar and Slack read both modes. ── */
 const PD_MARCA={ completo:'Completo', faltante:'Faltante', excedente:'Excedente', rechazo:'Rechazo' };
+/* Kg lines (2026-12-07, Jose; Amor a Mar at CH Guadalupe: OC 3 kg, invoice 3.05, no way to type it): Faltante and Excedente
+   ask the exact weight and Recibido = that weight. Above the OC up to PD_KG_EXC is accepted; beyond it the receptor returns
+   what passes OC × (1 + PD_KG_EXC) («Ya separé»). Stored on the marca: llegaron (weight), tolerancia, devolver. Pending
+   comercial/compras' final number: change PD_KG_EXC only (old answers keep their own `tolerancia`). */
+const PD_KG_EXC=0.10;
+const pdKgLim=(T, tol)=>round2(T*(1+(tol!=null?Number(tol):PD_KG_EXC)));
 function pdMarcas(){ const m=new Map(); for(const e of S.events) if(e.tipo==='confirmacion' && e.detalle && e.detalle.marca) m.set(e.sku_key, e); return m; }
 function pdBRows(){
   const M=pdMarcas(), fm=pdFacMapa(), rows=[];
@@ -3209,16 +3215,21 @@ function pdBRows(){
       facPrimero:!!fm, obj:T, fac:o.fac, deMas:o.de_mas||0, nofac:!!o.nofac, revisarFac:o.revisar||null, faltFis:0, sinFac:false, autoNofac:false };
     if(valid){
       if(d.marca==='completo'){ r.rec=T; }
-      else if(d.marca==='excedente'){ r.rec=T; r.excFlag=true; }
+      else if(d.marca==='excedente'){
+        // Kg with the weight typed: received up to the tolerance, the rest goes back (exc, like the blind count). Older
+        // answers (no weight) keep the flag: Recibido = OC
+        if(l.kgpz==='Kg' && d.llegaron!=null){ const ll=round2(Number(d.llegaron)||0), lim=pdKgLim(T, d.tolerancia); r.llegaron=ll; r.rec=Math.min(ll, lim); r.exc=round2(Math.max(0, ll-lim)); }
+        else { r.rec=T; r.excFlag=true; } }
       else if(d.marca==='faltante'){ r.rec=Math.min(round2(Number(d.llegaron)||0), T); }
       else { const base=d.llegaron!=null?Math.min(round2(Number(d.llegaron)||0), T):T; // llegaron: counted, rejected pieces included
         r.rech=Math.min(round2(Number(d.rechazadas)||0), base); r.motivo=d.motivo||''; r.rec=round2(base-r.rech); }
       // Faltante is always against the OC (fill rate); faltFis = billed but didn't arrive (the invoice must drop it)
-      r.falt=round2(P-r.rec-r.rech); r.gap=round2(P-r.rec); r.count=r.rec;
-      if(fm && !o.nofac) r.faltFis=round2(T-r.rec-r.rech);
+      r.falt=round2(Math.max(0, P-r.rec-r.rech)); r.gap=round2(Math.max(0, P-r.rec)); r.count=r.rec;
+      if(fm && !o.nofac) r.faltFis=round2(Math.max(0, T-r.rec-r.rech));
       r.sinFac=!!o.nofac;
-      r.estado=d.marca==='excedente'?'Excedente':d.marca==='rechazo'?'Rechazo':r.falt>0?'Faltante':'Completo';
-      r.dif=d.marca!=='completo' || r.falt>0 || r.sinFac;
+      const kgOk=d.marca==='excedente' && !r.excFlag && !(r.exc>0); // Kg above the OC, within the tolerance: accepted
+      r.estado=kgOk?'Completo (variación de báscula)':d.marca==='excedente'?'Excedente':d.marca==='rechazo'?'Rechazo':r.falt>0?'Faltante':'Completo';
+      r.dif=(d.marca!=='completo' && !kgOk) || r.falt>0 || r.sinFac;
     } else if(o.nofac){
       // Not on the invoice: nothing to look for, faltante with no question. If it shows up, a scan opens it (received + reported).
       // A pack line never answered: paquetes vs piezas comes from this reception's other answers (packDudoso when guessed)
@@ -3336,19 +3347,28 @@ function pdBResTxt(r){
   if(r.autoNofac) return `No viene en la factura · faltan ${H(r.falt)} para la OC`;
   const sf=r.sinFac?'Llegó sin facturar · ':'';
   if(r.marca==='completo') return sf+`Completo · ${H(r.rec)}`+(r.falt>0?` · la OC pedía ${T(r.pedido)}: faltan ${T(r.falt)} (no facturadas)`:'');
-  if(r.marca==='excedente') return sf+`Recibiste ${H(r.rec)} · lo de más se rechazó`;
+  if(r.marca==='excedente') return sf+(r.excFlag ? `Recibiste ${H(r.rec)} · lo de más se rechazó`
+    : r.exc>0 ? `Llegaron ${H(r.llegaron)} · recibiste ${H(r.rec)} · regresa ${T(r.exc)}`
+    : `Recibiste ${H(r.rec)} · ${T(round2(r.rec-r.obj))} sobre lo pedido`);
   if(r.marca==='faltante') return sf+(r.rec>0 ? `Llegaron ${H(r.rec)} · faltan ${T(r.falt)}` : `No llegó · faltan ${H(r.falt)}`);
   if(r.marca==='rechazo') return sf+`Rechazaste ${H(r.rech)} (${PD_MOTIVO[r.motivo]||r.motivo})${r.rec>0?` · recibiste ${H(r.rec)}`:''}`;
   return '';
 }
 const pdBEsc=s=>escapeHtml(s).replace(/'/g,'&#39;');
+// «Completo · 3 pz · Elieth (otro teléfono), 11:31»: who answered a line and when
+function pdBYaTxt(r){
+  const a=r.ack, t=a&&a.ts?new Date(a.ts):null, quien=a&&a.receptor?escapeHtml(a.receptor):'';
+  const otro=a && a.device_id && a.device_id!==DEVICE_ID ? ' (otro teléfono)' : '';
+  return `${pdBResTxt(r)}${quien?` · ${quien}${otro}`:''}${t && !isNaN(t)?`, ${localHM(t)}`:''}`;
+}
 function pdBLineHtml(r){
   const sk=pdBEsc(r.sku), q=v=>fmtQty(v,r.kgpz), u=unitOf(r.kgpz), t=tempLabel(r.temp), P=r.pns?0:r.obj;
   // Pack line: «3 paquetes» big, «= 36 piezas» muted; before the paquetes/piezas answer, the OC's own number
   const pb=(v, lbl)=>r.pack ? `<b>${q(v)}</b><span>${pkU(v,r)}</span>${pkNota(v,r)}` : `<b>${q(v)}</b><span>${lbl||u}</span>`;
   const ocRaw=''; // undecided pack line: no number shown, the «¿Qué llegó?» block below says it all
   const meta=[r.kgpz, r.pack?`paquete de ${r.pack}`:'', r.barcode?'':'sin código'].filter(Boolean).join(' · ');
-  const editing=!r.pns && !S.closedInfo && (r.pend || S.pdEdit===r.sku), f=S.pdForm&&S.pdForm.sku===r.sku?S.pdForm:null;
+  // A form stays open even if another phone answers the line meanwhile (the answer shows above it)
+  const f=S.pdForm&&S.pdForm.sku===r.sku?S.pdForm:null, editing=!r.pns && !S.closedInfo && (r.pend || S.pdEdit===r.sku || !!f);
   let h=`<div class="pdb-row ${r.pend?'':r.dif?'dif':'done'} ${S.pdFoco===r.sku?'foco':''}" data-sku="${escapeHtml(r.sku)}">
     <div class="ritem-row">${imgTag(r.barcode, r.producto, 'thumb')}<div class="ritem-main"><div class="ritem-name">${nameHtml(r.producto)}</div>
       <div class="ritem-meta">${meta}</div></div>${r.pend || (r.autoNofac && S.pdEdit===r.sku)?'':`<span class="estado ${PD_ESTADO_CLS[r.estado]||'bad'}">${escapeHtml(r.estado)}</span>`}</div>`;
@@ -3384,6 +3404,7 @@ function pdBLineHtml(r){
       ${r.pend?'':`<button class="link-btn" style="margin-top:0" onclick="pdBCancel()">Dejar como estaba</button>`}${codMal}</div>`;
   } else if(editing && f){
     const kg=r.kgpz==='Kg', m=f.motivo, pz=!!(r.pack && f.pz);
+    if(!r.pend && S.pdEdit!==r.sku && r.ack) h+=`<div class="pdb-pns"><b>Producto ya revisado</b>${pdBYaTxt(r)}. Si guardas, tu respuesta reemplaza la anterior.</div>`;
     // Pack line: typed in paquetes (default) or piezas, converted to paquetes on Guardar
     const sw=r.pack?`<div class="pk-switch"><button class="choice ${pz?'':'sel'}" onclick="pdBUnidad(false)">Paquetes</button><button class="choice ${pz?'sel':''}" onclick="pdBUnidad(true)">Piezas</button></div>`:'';
     const lim=v=>pz?`${q(v*r.pack)} piezas`:r.pack?pkTxt(v,r):q(v);
@@ -3405,6 +3426,14 @@ function pdBLineHtml(r){
         <button class="link-btn" style="margin-top:0" onclick="pdBCajaOtra()">Escribir otra cantidad</button></div>`;
       return h+'</div>';
     }
+    else if(kg && (f.kind==='faltante' || f.kind==='excedente')){
+      // Kg: the exact weight decides (pdBKgGuardar); beyond the tolerance, separate the excess first
+      if(f.sep) return h+`<div class="pdb-pns"><b>Excede por más de ${Math.round(PD_KG_EXC*100)}% vs lo solicitado por compras</b>Llegaron ${q(f.sep.n)} kg y se pidieron ${q(P)} kg: recibe ${q(f.sep.lim)} kg y regresa el excedente, <b style="display:inline;font-size:inherit">${q(f.sep.dev)} kg</b>, al proveedor.</div>
+        <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBKgCorregir()">Corregir el peso</button><button class="btn btn-primary" onclick="pdBKgSeparado('${sk}')">Ya separé</button></div></div>`;
+      h+=`<div style="margin-top:10px"><div class="sep-q">¿Cuántos kg llegaron? Escribe el peso exacto${f.kind==='excedente'?` (se aceptan hasta ${q(pdKgLim(P))} kg)`:''}.</div>
+        <input id="pdb-n" class="text-input" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
+        `;
+    }
     else if(f.kind==='faltante') h+=`<div style="margin-top:10px"><div class="sep-q">¿Cuánt${qn==='paquetes'?'os':'as'} ${qn?qn+' ':''}llegaron? ${kg?`(menos de ${q(P)} kg)`:`(de 0 a ${lim(P-1)})`}</div>${sw}
         <input id="pdb-n" class="text-input" type="text" inputmode="${kg?'decimal':'numeric'}" autocomplete="off" placeholder="${kg?'0.00':'0'}" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
         `;
@@ -3423,6 +3452,11 @@ function pdBLineHtml(r){
       : `<div class="pdb-btns"><button class="btn btn-primary" onclick="pdBTap('${sk}','completo')">Completo</button><button class="btn btn-secondary" onclick="pdBTap('${sk}','faltante')">Faltante</button>
       <button class="btn btn-secondary" onclick="pdBTap('${sk}','excedente')">Excedente</button><button class="btn btn-secondary" onclick="pdBTap('${sk}','rechazo')">Rechazo</button></div>`)
       +(r.pend?'':`<button class="link-btn" style="margin-top:0" onclick="pdBCancel()">Dejar como estaba</button>`)+codMal;
+  } else if(S.pdFoco===r.sku && r.ack && !S.closedInfo){
+    // Scanned again (by this phone or another): say so, and let them move on or answer again (2026-12-07, Jose: CH
+    // receives one supplier with 2–3 people)
+    h+=`<div class="pdb-pns"><b>Producto ya revisado</b>${pdBYaTxt(r)}</div>
+      <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBCambiar('${sk}')">Revisar de nuevo</button><button class="btn btn-primary" onclick="pdBSiguiente()">Siguiente</button></div>`+codMal;
   } else {
     const who=r.ack&&r.ack.receptor&&r.ack.receptor!==S.receptor?` · ${escapeHtml(r.ack.receptor)}`:'';
     h+=`<div class="pdb-res"><span>${pdBResTxt(r)}${who}</span>${S.closedInfo?'':`<button class="corr-btn" onclick="pdBCambiar('${sk}')">${r.autoNofac?'Sí llegó':'Cambiar'}</button>`}</div>`+codMal;
@@ -3442,6 +3476,7 @@ function pdBTap(sku, kind){
   if(pdPackInfo(l).falta){ S.pdEdit=sku; S.pdForm=null; pdBRerender(); return; }
   const T=pdObjDe(sku);
   if(kind==='completo'){ pdMarcar(sku, 'completo', { recibido:T }); toast(`✓ Completo · ${l.producto}`); return; }
+  if(kind==='excedente' && l.kgpz==='Kg'){ S.pdForm={ sku, kind, motivo:null, pz:false }; pdBRerender(); return; } // asks the weight
   if(kind==='excedente'){ pdMarcar(sku, 'excedente', { recibido:T }); toast(`✓ Recibe ${pkPlano(T,pdLineaPk(l))} · lo de más regrésalo al camión`, 4000); return; }
   if(kind==='nollego'){ pdMarcar(sku, 'faltante', { recibido:0, llegaron:0, faltan:T }); toast(`✓ ${l.producto}: no llegó`); return; }
   // No autofocus: the receptor taps the field when they need the keyboard (live test, 2026-11-18)
@@ -3464,6 +3499,7 @@ function pdMarcar(sku, marca, extra){
     detalle:Object.assign({ marca, pedido:l.esperado, kgpz:l.kgpz }, pkd, pdFacMapa()?{ objetivo:pdObjDe(sku), nofac:!pdFacMapa().has(sku)||undefined }:{}, extra, ci||{}) }));
   if(S.pdPackAns) S.pdPackAns.delete(sku);
   S.pdEdit=null; S.pdForm=null; S.pdFoco=null; S.pdCod=null; S.pdPackRech=null; pdBRerender(); if(screenActive('screen-recibir')) focusScan();
+  if(screenActive('screen-recibir')) syncServerEvents(); // other phones' answers right away, not at the next 15 s tick
 }
 function pdBGuardar(sku){
   const f=S.pdForm, l=S.lines.get(sku), i=document.getElementById('pdb-n'), err=document.getElementById('pdb-err'); if(!f || !l || !i) return;
@@ -3488,6 +3524,7 @@ function pdBGuardar(sku){
     toast(`✓ ${l.producto}: llegaron ${pkPlano(c,L)}${c>P2?' · lo de más regrésalo al camión':''}`, 4000);
     return;
   }
+  if(l.kgpz==='Kg' && (f.kind==='faltante' || f.kind==='excedente')) return pdBKgGuardar(sku, P, i, err);
   if(f.kind==='faltante'){
     const x=leer(true), n=x.n;
     if(x.mal){ err.textContent=x.mal; i.focus(); return; }
@@ -3512,6 +3549,22 @@ function pdBGuardar(sku){
 }
 function pdBTodas(sku){ const l=S.lines.get(sku), i=document.getElementById('pdb-n'); if(l && i){ const N=pdLineaPk(l).pack, P0=pdObjDe(sku), P=S.pdForm.llegaron!=null?Math.min(S.pdForm.llegaron,P0):P0; i.value=fmtQty(N && S.pdForm.pz?P*N:P,l.kgpz); if(S.pdForm.motivo) pdBGuardar(sku); else document.getElementById('pdb-err').textContent='Elige por qué: fecha corta o dañada.'; } }
 // Answer to «¿n paquetes de c piezas, o n piezas?» (pdBGuardar). detalle.caja_pregunta keeps what was typed and the answer.
+// Kg Faltante / Excedente: the weight typed decides (below the OC = Faltante, equal = Completo, above = Excedente)
+function pdBKgGuardar(sku, P, i, err){
+  const l=S.lines.get(sku), f=S.pdForm, n=parseQty(i.value, 'Kg', true), q=v=>fmtQty(v,'Kg');
+  if(n==null){ err.textContent='Escribe el peso que llegó, en kg.'; i.focus(); return; }
+  if(n<P){ pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n) }); toast(`✓ ${l.producto}: ${n>0?`llegaron ${q(n)} kg`:'no llegó'}`); return; }
+  if(n===P){ pdMarcar(sku, 'completo', { recibido:P }); toast(`✓ Completo · ${l.producto}`); return; }
+  const lim=pdKgLim(P);
+  if(n<=lim){ pdMarcar(sku, 'excedente', { recibido:n, llegaron:n, tolerancia:PD_KG_EXC }); toast(`✓ ${l.producto}: llegaron ${q(n)} kg`); return; }
+  f.sep={ n, lim, dev:round2(n-lim) }; pdBRerender();
+}
+function pdBKgSeparado(sku){
+  const f=S.pdForm, l=S.lines.get(sku); if(!f || !f.sep || !l) return;
+  const s=f.sep; pdMarcar(sku, 'excedente', { recibido:s.lim, llegaron:s.n, devolver:s.dev, separado:true, tolerancia:PD_KG_EXC });
+  toast(`✓ ${l.producto}: recibes ${fmtQty(s.lim,'Kg')} kg · regresa ${fmtQty(s.dev,'Kg')} kg`, 4000);
+}
+function pdBKgCorregir(){ if(!S.pdForm) return; S.pdForm.sep=null; pdBRerender(); }
 function pdBCaja(sku, paquetes){
   const f=S.pdForm, l=S.lines.get(sku); if(!f || !f.caja || !l) return;
   const P=pdObjDe(sku), n=f.caja.n, cp={ tecleado:n, caja:f.caja.c, respuesta:paquetes?'paquetes':'piezas' };
@@ -3580,6 +3633,7 @@ function pdBScan(r, code){
     vibrate(true); S.pdFoco=r.line.sku_key; S.pdCod={ sku:r.line.sku_key, codigo:code, sistema:r.line }; S.pdEdit=off?r.line.sku_key:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
     pdBListRender();
     const el=document.querySelector('.pdb-row.foco'); if(el) el.scrollIntoView({ block:'nearest', behavior:'smooth' });
+    syncServerEvents(); // another phone may have answered it seconds ago: «Producto ya revisado» shows when it lands
     return;
   }
   vibrate(false);
@@ -3616,6 +3670,7 @@ function pdBPick(h, mal, det){
   vibrate(true); S.pdFoco=sku; S.pdEdit=off?sku:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
   renderRecibir();
   const el=document.querySelector('.pdb-row.foco'); if(el) el.scrollIntoView({ block:'nearest', behavior:'smooth' });
+  if(h.env) syncServerEvents();
 }
 /* ── Terminar (modo botones, 2026-11-25, Jose): no review page. The invoice comparison at the start already said what
    doesn't come, so «Terminar revisión física» opens one pop-up over Recibir: the lines nobody scanned (one tap each, rule 2;
@@ -3858,7 +3913,8 @@ function rvCorrCancel(){ RV.corr=null; renderRecepcionRows(); }
 async function rvCorrGuardar(i){
   const r=RV.rows.find(x=>x.i===i), inp=document.getElementById('rv-corr-n'), err=document.getElementById('rv-corr-err'); if(!r || !inp || RV.corrBusy) return;
   const n=parseQty(inp.value, r.kgpz, true);
-  if(n==null || n>r.env){ err.textContent=`Escribe cuánt${r.pack?'os paquetes':'as'} recibiste al final: de 0 a ${pkTxt(r.env,r)}. Lo de más se regresa.`; return; }
+  const max=r.kgpz==='Kg'?pdKgLim(r.env):r.env; // Kg: up to the tolerance above the OC
+  if(n==null || n>max){ err.textContent=`Escribe cuánt${r.pack?'os paquetes':'as'} recibiste al final: de 0 a ${pkTxt(max,r)}. Lo de más se regresa.`; return; }
   if(round2(n)===round2(r.rec)){ rvCorrCancel(); return; }
   RV.corrBusy=true; renderRecepcionRows();
   const I=RV.info, from=RV.from;
@@ -3870,7 +3926,8 @@ async function rvCorrGuardar(i){
     const pk=pdPackInfo(l), en=pk.falta && n>0 && packEnDe(n, l.esperado, pk.n);
     if(en) pdPackSet(l, en.en, 'conteo', en.exacto); else if(pk.falta) pdPackSet(l, pdPackHeredado()||'piezas', 'supuesto', false);
     const P=pdObjDe(sku), prev=pdMarcas().get(sku), pm=prev&&prev.detalle.marca;
-    if(n>=P) pdMarcar(sku, pm==='excedente'?'excedente':'completo', { recibido:P, post_cierre:true });
+    if(l.kgpz==='Kg' && n>P) pdMarcar(sku, 'excedente', { recibido:n, llegaron:n, tolerancia:PD_KG_EXC, post_cierre:true });
+    else if(n>=P) pdMarcar(sku, pm==='excedente'?'excedente':'completo', { recibido:P, post_cierre:true });
     else if(pm==='rechazo') pdMarcar(sku, 'rechazo', { recibido:n, rechazadas:round2(P-n), motivo:prev.detalle.motivo, post_cierre:true });
     else pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n), post_cierre:true });
     const rows=pdRows();

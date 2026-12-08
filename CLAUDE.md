@@ -304,6 +304,19 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   wherever older notes say Resumen for modo botones; the blind-count flow keeps `pdRenderResumen`. The closed view repeats the
   return list on top (`pdRecepcionHead`) and has «Copiar lista para el sistema». While it's open `pdBListRender` draws nothing (same input ids).
 
+- **Varias personas, un proveedor + Kg exacto (2026-12-07, Jose; CH Guadalupe asked to receive big suppliers with 2–3 phones;
+  Amor a Mar: OC 3 kg, invoice 3.05, no way to type it)** — modo botones. No line splitting: everyone scans their own products.
+  A scan (or name pick) of a line that already has an answer, from this phone or another, shows «Producto ya revisado» +
+  `pdBYaTxt` (answer · receptor «(otro teléfono)» by `device_id`, hh:mm) with «Revisar de nuevo» (`pdBCambiar`) / «Siguiente».
+  `syncServerEvents()` runs right after every scan/pick and every answer (`pdMarcar`, Recibir only), plus the 15 s tick; a
+  form left open when another phone answers stays open with the notice (its save replaces the other answer, latest wins).
+  **Kg:** Faltante and Excedente ask «¿Cuántos kg llegaron?» (`pdBKgGuardar`): < OC = faltante, = OC = completo, > OC up to
+  `PD_KG_EXC` (10 %, pending comercial/compras; `pdKgLim`) = excedente accepted, Recibido = the weight, estado «Completo
+  (variación de báscula)», no dif; beyond it «Excede por más de 10% vs lo solicitado por compras» → «Ya separé»
+  (`pdBKgSeparado`): Recibido = OC × 1.10, `exc` = the rest (return list / report / FDR like the blind count), marca stores
+  llegaron, tolerancia, devolver, separado. `pdBRows` reads it only when `llegaron` is set; older Kg excedente answers keep the
+  flag (Recibido = OC). After-close correction accepts Kg up to the limit. Pz unchanged.
+
 ## Acomodo (acomodo-plan.md — phase 1 built 2026-12-02)
 - After a supplier reception is closed, the receptor puts away what arrived: one piece of each product scanned, then «Lo puse
   aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). Pilot `ACOMODO_HUBS=['mh-contry']`,
