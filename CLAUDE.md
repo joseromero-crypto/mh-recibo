@@ -189,7 +189,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   received → on-screen note to check by hand. Never what the invoice doesn't charge (driver's mistake, no form). No review
   yet → rejections only + a note; a review saved later updates the button (`fdrBtn`, counts products). SKU Proveedor = the OC line's `sku_marca` read from
   the envío snapshot (`info.envio`); folio from the report's «Folio factura». Letterhead `FDR_EMPRESA` + `FDR_LOGO` (inline
-  PNG taken from the form). **Rows (2026-12-08, Jose):** only the products that go back (blank rows only for the `fdrAMano`
+  PNG taken from the form). **Rechazo «Otro» (2026-12-08, Jose):** third motivo next to Fecha corta / Dañada in both rechazo
+  pickers (`PD_MOTIVO.otro`; caducidad ilegible, doble etiqueta…); the FDR prints «Otro» with Observación blank, written by
+  hand. Admin → Proveedores counts it apart (`otroL`, chip «Rechazo otro motivo»), never as fecha corta; no KPI or CSV column. **Rows (2026-12-08, Jose):** only the products that go back (blank rows only for the `fdrAMano`
   products, to write in), so the signature box follows the list ~2 rows below and a short return fits one page. Signature box
   (`.fdr-firmas`, bordered, never split across pages): Calii (receptores printed) / Proveedor, physical signatures, and under
   them the supplier's **ID photo**: the bar above the sheet asks «Tomar foto de identificación» (front only) → `idCamAbrir`: camera full

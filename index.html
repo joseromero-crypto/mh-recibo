@@ -195,6 +195,7 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .cad-main small{display:block;font-size:12px;font-weight:600;color:var(--c-muted);white-space:nowrap}
 .sep-q{font-size:13px;font-weight:600;color:var(--c-muted);margin:2px 0 6px}
 .sep-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sep-btns.tres{grid-template-columns:1fr 1fr 1fr}
 .sep-btns .choice{min-height:44px;padding:0 10px;text-align:center;font-size:14px;background:var(--c-white)}
 .sep-btns .choice.sel{background:var(--c-ink);color:var(--c-white)}
 .sep-row{display:flex;align-items:center;gap:10px;margin-top:8px}
@@ -3163,7 +3164,8 @@ async function cerrarRecepcion(){
    Every line below Pedido is answered one by one: «No llegaron» or «Rechacé piezas» (how many + motivo); the rest of
    the gap is Faltante. An excess not yet separated on the card (Corregir/Recontar skip the card alert) is asked here.
    Answers are `confirmacion` events, valid only while the count is unchanged. Kg: CH's scale tolerance. ── */
-const PD_MOTIVO={ fecha_corta:'fecha corta', danada:'dañada' };
+// otro (2026-12-08, Jose): caducidad ilegible, doble etiqueta… the FDR prints «Otro» with Observación blank, written by hand
+const PD_MOTIVO={ fecha_corta:'fecha corta', danada:'dañada', otro:'otro' };
 const PD_ESTADO_CLS={ 'Completo':'ok', 'Completo (variación de báscula)':'ok', 'Excedente':'mid', 'Faltante':'bad', 'Rechazo':'bad', 'No solicitado':'bad' };
 function pdExcOkDe(sku){ let n=0; for(const e of S.events) if(e.tipo==='scan' && e.sku_key===sku && e.detalle && e.detalle.excedente_ok) n+=Number(e.detalle.excedente_ok)||0; return round2(n); }
 // Latest answer of that kind, valid only while the count is the one it answered
@@ -3457,7 +3459,7 @@ function pdBLineHtml(r){
         <input id="pdb-n" class="text-input" type="text" inputmode="${kg?'decimal':'numeric'}" autocomplete="off" placeholder="${kg?'0.00':'0'}" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
         `;
     else h+=`<div style="margin-top:10px"><div class="sep-q">¿Por qué?</div>
-        <div class="sep-btns">${Object.entries(PD_MOTIVO).map(([k,n])=>`<button class="choice ${m===k?'sel':''}" onclick="pdBMotivo('${k}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div>
+        <div class="sep-btns tres">${Object.entries(PD_MOTIVO).map(([k,n])=>`<button class="choice ${m===k?'sel':''}" onclick="pdBMotivo('${k}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div>
         <div class="sep-q" style="margin-top:8px">¿Cuánt${qn==='paquetes'?'os':'as'} ${qn?qn+' ':''}rechazaste? (de 1 a ${r.pack?lim(PB):q(PB)+' '+u})</div>${sw}
         <input id="pdb-n" class="text-input" type="text" inputmode="${kg?'decimal':'numeric'}" autocomplete="off" placeholder="${kg?'0.00':'0'}" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
         <button class="corr-btn" style="margin-top:6px" onclick="pdBTodas('${sk}')">Todas (${r.pack?pkPlano(PB,r):q(PB)+' '+u})</button>`;
@@ -3557,7 +3559,7 @@ function pdBGuardar(sku){
     pdMarcar(sku, 'faltante', Object.assign({ recibido:n, llegaron:n, faltan:round2(P-n) }, x.capturado_pz!=null?{ capturado_pz:x.capturado_pz }:{}));
     toast(`✓ ${l.producto}: ${n>0?`llegaron ${N?pkPlano(n,L):q(n)+' '+u}`:'no llegó'}`);
   } else {
-    if(!f.motivo){ err.textContent='Elige por qué: fecha corta o dañada.'; return; }
+    if(!f.motivo){ err.textContent='Elige por qué: fecha corta, dañada u otro.'; return; }
     const x=leer(false), n=x.n;
     if(x.mal){ err.textContent=x.mal; i.focus(); return; }
     const PB=f.llegaron!=null?Math.min(f.llegaron,P):P; // a count from «¿Qué llegó?»: rejected out of what arrived
@@ -3566,7 +3568,7 @@ function pdBGuardar(sku){
     toast(`✓ ${l.producto}: ${N?pkPlano(n,L):q(n)+' '+u} rechazad${N?'os':'as'}`);
   }
 }
-function pdBTodas(sku){ const l=S.lines.get(sku), i=document.getElementById('pdb-n'); if(l && i){ const N=pdLineaPk(l).pack, P0=pdObjDe(sku), P=S.pdForm.llegaron!=null?Math.min(S.pdForm.llegaron,P0):P0; i.value=fmtQty(N && S.pdForm.pz?P*N:P,l.kgpz); if(S.pdForm.motivo) pdBGuardar(sku); else document.getElementById('pdb-err').textContent='Elige por qué: fecha corta o dañada.'; } }
+function pdBTodas(sku){ const l=S.lines.get(sku), i=document.getElementById('pdb-n'); if(l && i){ const N=pdLineaPk(l).pack, P0=pdObjDe(sku), P=S.pdForm.llegaron!=null?Math.min(S.pdForm.llegaron,P0):P0; i.value=fmtQty(N && S.pdForm.pz?P*N:P,l.kgpz); if(S.pdForm.motivo) pdBGuardar(sku); else document.getElementById('pdb-err').textContent='Elige por qué: fecha corta, dañada u otro.'; } }
 // Answer to «¿n paquetes de c piezas, o n piezas?» (pdBGuardar). detalle.caja_pregunta keeps what was typed and the answer.
 // Kg Faltante / Excedente: the weight typed decides (below the OC = Faltante, equal = Completo, above = Excedente)
 function pdBKgGuardar(sku, P, i, err){
@@ -3789,7 +3791,7 @@ function pdQuestionHtml(r){
       return `<div style="margin-top:10px"><div class="sep-q">¿Cuántas rechazaste? (de 1 a ${q(r.gap)} ${u})</div>
         <input id="pd-rech-n" class="text-input" type="text" inputmode="${kg?'decimal':'numeric'}" autocomplete="off" placeholder="${kg?'0.00':'0'}">
         <div class="sep-q" style="margin-top:8px">¿Por qué?</div>
-        <div class="sep-btns">${Object.entries(PD_MOTIVO).map(([k,n])=>`<button class="choice ${m===k?'sel':''}" onclick="pdRechMotivo('${k}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div>
+        <div class="sep-btns tres">${Object.entries(PD_MOTIVO).map(([k,n])=>`<button class="choice ${m===k?'sel':''}" onclick="pdRechMotivo('${k}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div>
         <div class="qty-err" id="pd-rech-err"></div>
         <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdRechCancel()">Cancelar</button><button class="btn btn-primary" onclick="pdRechGuardar('${sk}')">Guardar</button></div></div>`;
     }
@@ -3864,7 +3866,7 @@ function pdRechGuardar(sku){
   const r=pdRowOf(sku), err=document.getElementById('pd-rech-err'), i=document.getElementById('pd-rech-n'); if(!r || !i) return;
   const n=parseQty(i.value, r.kgpz);
   if(n==null || n>r.gap){ err.textContent=`Escribe cuántas rechazaste: de 1 a ${fmtQty(r.gap,r.kgpz)}. Si fueron más, las demás eran de sobra.`; i.focus(); return; }
-  if(!S.pdRechMotivo){ err.textContent='Elige por qué: fecha corta o dañada.'; return; }
+  if(!S.pdRechMotivo){ err.textContent='Elige por qué: fecha corta, dañada u otro.'; return; }
   recordEvent(makeEvent('confirmacion', { sku_key:sku, producto:r.producto, cantidad:r.count, detalle:{ faltante:true, recibido:r.count, pedido:r.pedido, rechazadas:n, motivo:S.pdRechMotivo, kgpz:r.kgpz } }));
   S.pdRech=null; S.pdRechMotivo=null; S.pdCambiando=null; renderResumen();
 }
@@ -4910,7 +4912,7 @@ function fdrNs(d, r){
 }
 function fdrItems(rows, d=fdrFac()){
   const out=[], by=d?new Map((d.lineas||[]).map(x=>[x.sku_key, x])):null, vistos=new Set(), ns=new Set();
-  const mot=r=>/corta/i.test(r.motivo)?'Fecha corta':/da[ñn]/i.test(r.motivo)?'Producto dañado':(r.motivo||'Calidad');
+  const mot=r=>/corta/i.test(r.motivo)?'Fecha corta':/da[ñn]/i.test(r.motivo)?'Producto dañado':/^otro$/i.test(r.motivo||'')?'Otro':(r.motivo||'Calidad');
   const obsR=r=>/corta/i.test(r.motivo)&&r.cad?`Caducidad mínima aceptada: ${r.cad}`:'';
   const Q=r=>v=>r.pack?pkPlano(v,r):`${fmtQty(v,r.kgpz)} ${unitOf(r.kgpz)}`;
   const linea=(r, x)=>{
@@ -6716,7 +6718,7 @@ function spvElegir(sku){
    reception still counts (recepciones, puntualidad) but is «sin detalle». KPIs: see pvKpis. «Cobrado y no entregado» reads
    the latest 'factura' event per session. Excedente in modo botones is a flag without a quantity. ── */
 const PV={ data:null, key:'', csv:new Map(), recs:[], prods:[] };
-const PV_MOTIVO_INV={ 'fecha corta':'fecha_corta', 'dañada':'danada' };
+const PV_MOTIVO_INV={ 'fecha corta':'fecha_corta', 'dañada':'danada', 'otro':'otro' };
 function pvDefaults(st){ if(!st.pvHasta){ const t=todayStr(); st.pvHasta=t; st.pvDesde=ymdAdd(t,-27); } if(st.pvHub==null) st.pvHub=''; }
 function pvLinesFromCsv(text){
   const p=Papa.parse(stripBOM(String(text||'')), { header:true, skipEmptyLines:true });
@@ -6759,9 +6761,9 @@ async function pvLoad(st){
 // One aggregate (all suppliers, one supplier, one week, one reception or one product). «Producto» = one order line of one
 // reception; piezas and kilos are kept apart (pz = Pz lines, kg = Kg lines). Rates are over what was ordered, so
 // fill rate + rechazos + faltante add up to 100 %.
-function pvNew(){ return { recs:0, sinDet:0, hubs:new Set(), prods:0, completas:0, pz:pvU(), kg:pvU(), fcL:0, danL:0, faltL:0, excL:0, pnsL:0,
+function pvNew(){ return { recs:0, sinDet:0, hubs:new Set(), prods:0, completas:0, pz:pvU(), kg:pvU(), fcL:0, danL:0, otroL:0, faltL:0, excL:0, pnsL:0,
   cobL:0, cobPz:0, facRecs:0, antes:0, aTiempo:0, tarde:0, diasTarde:0, sinFecha:0 }; }
-function pvU(){ return { ped:0, ok:0, fc:0, dan:0, falt:0, exc:0 }; }
+function pvU(){ return { ped:0, ok:0, fc:0, dan:0, otro:0, falt:0, exc:0 }; }
 // Days between the order's delivery date and the reception (closest of the ticked OCs): <0 early, 0 on time, >0 late
 function pvDias(info){
   let best=null; for(const f of (info.fechas_entrega||[]).filter(Boolean)){ const d=daysBetween(f, info.fecha); if(best==null || Math.abs(d)<Math.abs(best)) best=d; }
@@ -6783,7 +6785,7 @@ function pvAddLine(a, l, cob){
   a.prods++; u.ped=round2(u.ped+P); u.ok=round2(u.ok+Math.min(n(l.recibido), P));
   if(!l.faltante && !l.rechazadas) a.completas++;
   if(l.excedente){ a.excL++; if(typeof l.excedente==='number') u.exc=round2(u.exc+l.excedente); }
-  if(l.rechazadas){ if(l.motivo==='danada'){ a.danL++; u.dan=round2(u.dan+n(l.rechazadas)); } else { a.fcL++; u.fc=round2(u.fc+n(l.rechazadas)); } }
+  if(l.rechazadas){ if(l.motivo==='danada'){ a.danL++; u.dan=round2(u.dan+n(l.rechazadas)); } else if(l.motivo==='otro'){ a.otroL++; u.otro=round2(u.otro+n(l.rechazadas)); } else { a.fcL++; u.fc=round2(u.fc+n(l.rechazadas)); } }
   if(l.faltante){ a.faltL++; u.falt=round2(u.falt+n(l.faltante)); }
 }
 const pvR=(n,d)=>d>0 ? n/d : null;
@@ -6815,10 +6817,11 @@ function pvKpis(a){
 function pvChips(a, prod){
   const c=[];
   if(prod){ const v=(t,n)=>n&&c.push(n===1?t:`${t} (${n} veces)`);
-    v('Fecha corta',a.fcL); v('Dañadas',a.danL); v('Faltante',a.faltL); v('No solicitado',a.pnsL); v('Exceso',a.excL); v('Cobrado sin entregar',a.cobL);
+    v('Fecha corta',a.fcL); v('Dañadas',a.danL); v('Rechazo otro motivo',a.otroL); v('Faltante',a.faltL); v('No solicitado',a.pnsL); v('Exceso',a.excL); v('Cobrado sin entregar',a.cobL);
     return c.map(t=>`<span class="tag">${escapeHtml(t)}</span>`).join(' '); }
   if(a.fcL) c.push(`${pvPl(a.fcL,'producto')} con fecha corta`);
   if(a.danL) c.push(`${pvPl(a.danL,'producto')} con dañadas`);
+  if(a.otroL) c.push(`${pvPl(a.otroL,'producto')} rechazados por otro motivo`);
   if(a.faltL) c.push(`${pvPl(a.faltL,'producto')} con faltante`);
   if(a.pnsL) c.push(`${a.pnsL} no solicitado${a.pnsL===1?'':'s'}`);
   if(a.excL) c.push(`${a.excL} con exceso`);
@@ -6843,7 +6846,7 @@ function pvProducts(recs){
   }
   return [...m.values()];
 }
-const pvIssues=p=>p.fcL+p.danL+p.faltL+p.pnsL+p.excL+p.cobL;
+const pvIssues=p=>p.fcL+p.danL+p.otroL+p.faltL+p.pnsL+p.excL+p.cobL;
 // Something to report on this product in this reception (comercial-plan §2: the date of each error)
 const pvConDif=(l, cob)=>!!(l.no_solicitado || l.faltante || l.rechazadas || l.excedente || cob>0);
 const pvFechaCorta=ymd=>fechaLarga(ymd).replace(/ de (\w{3})\w*/,' $1');
