@@ -268,4 +268,33 @@ test('columns disagree (GPE Arca 2026-11-30): «CAJAS c × n pz/caja = m, pero P
   assert.deepEqual(r.lineas.map(x => [x.facturado, x.de_mas]), [[24, 0], [12, 0]]);
 });
 
+test('quantity 0 is a misread, and a read mostly without quantities is bad (CH Guadalupe D&D 2026-12-09)', () => {
+  const L = (k, e, kgpz = 'Pz') => ({ sku_key: k, barcode: k, producto: 'Producto ' + k, kgpz, esperado: e });
+  const R = (sourceRow, k, piezas) => ({ sourceRow, matchKeys: [k], piezas, confident: true, quantityOk: true, productName: 'P', printedCodes: [{ value: k }],
+    candidates: [], packKind: null, retoolUnit: 'pieza', notes: [] });
+  // one row read 0 on a 6-row invoice: asked like an unread quantity (no «Son 0 piezas»), the line is not «cobra 0»
+  const lines = [1, 2, 3, 4, 5, 6].map(i => L('75010000000' + i, 10 * i));
+  let rows = lines.map((l, i) => R(i + 1, l.sku_key, i === 2 ? 0 : l.esperado));
+  let r = facComparar({ lines, rows });
+  assert.deepEqual(r.dudas.map(d => [d.sourceRow, d.piezas]), [[3, null]]);
+  assert.deepEqual([r.lineas[2].revisar, r.lineas[2].facturado], ['cantidad', null]);
+  assert.equal(r.lectura_mala, null); assert.equal(r.limpia, false);
+  // typed answer, 0 included, settles it
+  r = facComparar({ lines, rows, picks: { q3: 0 } });
+  assert.deepEqual([r.dudas.length, r.lineas[2].facturado], [0, 0]);
+  // D&D: nearly every row 0 → lectura_mala; typing them shrinks it until it's gone
+  rows = lines.map((l, i) => R(i + 1, l.sku_key, i < 5 ? 0 : l.esperado));
+  r = facComparar({ lines, rows });
+  assert.deepEqual(r.lectura_mala, { vacias: 5, filas: 6 }); assert.equal(r.dudas.length, 5);
+  assert.equal(facComparar({ lines, rows, picks: { q1: 10, q2: 20 } }).lectura_mala.vacias, 3);
+  assert.equal(facComparar({ lines, rows, picks: { q1: 10, q2: 20, q3: 30 } }).lectura_mala, null);
+  // null counts too; Kg rows count; fewer than 4 rows never flags
+  rows = lines.map((l, i) => R(i + 1, l.sku_key, i < 3 ? null : l.esperado));
+  assert.deepEqual(facComparar({ lines, rows }).lectura_mala, { vacias: 3, filas: 6 });
+  const kg = [L('7502', 3, 'Kg'), L('7503', 2, 'Kg'), L('7504', 1, 'Kg'), L('7505', 1, 'Kg')];
+  r = facComparar({ lines: kg, rows: kg.map((l, i) => R(i + 1, l.sku_key, i < 2 ? 0 : l.esperado)) });
+  assert.deepEqual([r.lectura_mala, r.lineas[0].revisar, r.lineas[0].facturado], [{ vacias: 2, filas: 4 }, 'kg', null]);
+  assert.equal(facComparar({ lines, rows: [R(1, lines[0].sku_key, 0), R(2, lines[1].sku_key, 0), R(3, lines[2].sku_key, 0)] }).lectura_mala, null);
+});
+
 console.log(`${n} tests passed`);

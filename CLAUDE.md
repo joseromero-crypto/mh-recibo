@@ -241,6 +241,14 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «¿Cuántas piezas cobra la factura?» (`facDudaHtml`: Son n piezas | Son n cajas de c = m piezas | type it). The answer is
   `FACV.picks['q'+sourceRow]` (saved in `detalle.picks`, line `cantidad_mano`); saving waits for every duda. Kg and pack
   lines keep «revisar a mano». Planted in «Lácteos Prueba» (one settled by the case reading, one asked).
+- **Cantidad 0 / lectura mala (2026-12-09, CH Guadalupe D&D: 44 of 47 rows read 0 with no flag → line targets 0, the physical
+  check expected nothing; Elieth deleted the reception and rescanned).** `facComparar`: a row reading 0 counts as not read
+  (`sinQ`): Pz line → duda «La cantidad no se leyó» (never «Son 0 piezas»), Kg/pack → revisar with facturado null. Half or more
+  of the rows (≥ `FAC_MALA_MIN`=4) without a quantity and not typed → `lectura_mala {vacias, filas}`: the box shows
+  `facMalaHtml` «Esta lectura de la factura salió mal» before any question (Tomar otra foto / Elegir archivos / Elegir otra
+  factura / «Escribir las n cantidades a mano» = `FACV.malaOk` = read_id) and `facAutoGuardar` won't save it. Automatic
+  re-comparisons (`recomparar`) never ask. Modo prueba: «Cafés Prueba» (list scan reads 0 on 5 of 6; a photo taken in the
+  reception reads right via the invoice's `retoma`, `demoInvDe`).
 - Event `factura` (latest wins; `facGuardarDetalle`, through the outbox): read_id, origen, reference, totals_ok, conteo,
   piezas, `lineas` (every billed OC line), no_solicitados, picks — or `{manual:true, motivo}`. Every other reader filters
   on explicit tipos, so it's ignored there. `facReporte` rewrites the report CSV with «Folio factura», «Facturado»,

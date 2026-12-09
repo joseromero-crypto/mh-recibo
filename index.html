@@ -5509,12 +5509,16 @@ function facAltPz(r){
   if(alt==null && k && p>0 && caja>1) alt=facR2(p*caja);
   return { alt:alt>0?alt:null, caja, adivina:!!m };
 }
+const FAC_MALA_MIN=4;
 function facComparar({ lines=[], todas=[], rows=[], picks={} }){
   const oc=lines.map(l=>({ l, keys:facLineKeys(l) }));
   const bySku=new Map(oc.map(o=>[o.l.sku_key, o]));
   const tBy=new Map(todas.map(t=>[t.sku_key, t]));
   const linked=new Map(), no_solicitados=[], no_identificados=[], dudas=[], qRow=new Map();
   const nombre=r=>r.productName || r.printedDescription || ('Renglón '+r.sourceRow);
+  // A billed row reading 0 is a misread, never «cobra 0» (CH Guadalupe D&D 2026-12-09: 44 of 47 rows read 0, the line
+  // targets became 0 and the physical check expected nothing). Treated like a quantity not read: asked, never settled.
+  const sinQ=r=>r.piezas==null || Number(r.piezas)===0;
   for(const r of rows){
     const mk=new Set(r.matchKeys||[]);
     const hits=oc.filter(o=>[...o.keys].some(k=>mk.has(k)));
@@ -5549,7 +5553,7 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
     const tq=r=>picks['q'+r.sourceRow]!=null && Number(picks['q'+r.sourceRow])>=0 ? Number(picks['q'+r.sourceRow]) : null;
     let qs=rs.map(r=>tq(r)!=null?tq(r):r.piezas), duda=[];
     if(!kg && !pn){
-      duda=rs.filter(r=>tq(r)==null && (r.piezas==null || r.quantityOk===false));
+      duda=rs.filter(r=>tq(r)==null && (sinQ(r) || r.quantityOk===false));
       const tot=a=>a.every(v=>v!=null)?facR2(a.reduce((s,v)=>s+Number(v),0)):null;
       if(duda.length && pedido>0){
         if(tot(qs)===pedido){ duda=[]; x.cantidad_oc=true; }
@@ -5558,11 +5562,11 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
       }
       if(rs.some(r=>tq(r)!=null)) x.cantidad_mano=true;
       for(const r of duda){ const a=facAltPz(r);
-        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:r.piezas==null?null:facR2(r.piezas), alt:a.alt, caja:a.caja,
+        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:sinQ(r)?null:facR2(r.piezas), alt:a.alt, caja:a.caja,
           nota:(r.notes||[])[0]||null, descripcion:r.printedDescription||'', codigos:(r.printedCodes||[]).map(c=>c.value) }); }
     }
     rs.forEach((r,i)=>qRow.set(r.sourceRow, qs[i]));
-    const dudosa=(!kg && !pn) ? duda.length>0 : rs.some(r=>r.piezas==null || r.quantityOk===false || (pn>0 && 'packKind' in r && r.retoolUnit!=='paquete'));
+    const dudosa=(!kg && !pn) ? duda.length>0 : rs.some(r=>sinQ(r) || r.quantityOk===false || (pn>0 && 'packKind' in r && r.retoolUnit!=='paquete'));
     // factura_imprime: what the invoice printed when it isn't the Retool count (Invoice Reader contract 1, `facturaImprime`;
     // null = same number). piezasSueltas (older reads) is never read: one pack = one piece (2026-12-08).
     if(rs.some(r=>r.facturaImprime!=null && r.piezas!=null)) x.factura_imprime=facR2(rs.reduce((s,r)=>s+Number(r.facturaImprime!=null?r.facturaImprime:r.piezas)||0,0));
@@ -5582,7 +5586,11 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
   const flagged=lineas.filter(x=>x.revisar || x.de_mas>0 || x.no_fisico>0);
   const sin_facturar=facSinFacturar(todas, lineas);
   const sum=(a,k)=>facR2(a.reduce((s,x)=>s+(Number(x[k])||0),0));
-  return { lineas, flagged, no_solicitados, no_identificados, dudas, sin_facturar,
+  // Bad read: half or more of the rows (≥ 4 rows) with no quantity (0 or not read) that nobody has typed yet → the box asks
+  // for another photo before any question (D&D: 44 of 47). Kg rows count too: a 0 kg row is as wrong.
+  const vacias=rows.filter(r=>sinQ(r) && !(picks['q'+r.sourceRow]!=null && Number(picks['q'+r.sourceRow])>=0)).length;
+  const lectura_mala=rows.length>=FAC_MALA_MIN && vacias*2>=rows.length ? { vacias, filas:rows.length } : null;
+  return { lineas, flagged, no_solicitados, no_identificados, dudas, sin_facturar, lectura_mala,
     conteo:{ no_solicitado:no_solicitados.length, de_mas:lineas.filter(x=>x.de_mas>0).length, no_fisico:lineas.filter(x=>x.no_fisico>0).length,
       por_revisar:lineas.filter(x=>x.revisar).length, no_identificado:no_identificados.length, sin_facturar:sin_facturar.length },
     // pieces only: rows billing a Kg line are left out of the total
@@ -6013,6 +6021,18 @@ function facIdHtml(n, r, c){
     ${sug.length?`<div class="fid-q">${sug.length===1?'¿Es este?':'¿Es uno de estos?'}</div>${sug.slice(0,3).map(l=>facIdOpcion(n, l, us.has(l.sku_key))).join('')}`:''}
     <div class="fid-btns"><button class="btn btn-secondary" onclick="facIdAbrir(${J})">${sug.length?'Es otro de la orden':'Buscar en la orden'}</button><button class="btn btn-secondary" onclick="facPickLinea(${J},'no_oc')">No está en la orden</button></div></div>`;
 }
+// Bad read (facComparar → lectura_mala, D&D 2026-12-09): most rows came back without a quantity. Before any question:
+// another photo (the usual fix: the same invoice read again came out right), or type every quantity by hand.
+function facMalaHtml(r, m, sid){
+  const J=facJs(sid);
+  return `<div class="warn-box"><b>Esta lectura de la factura salió mal</b>
+    <div>No se leyó la cantidad de ${m.vacias} de ${m.filas} renglones${r.reference?' · folio '+escapeHtml(r.reference):''}. No empieces a contar con ella: tómale otra foto a la factura, derecha y con buena luz, todas las páginas.</div>
+    ${facFotoLink(r.read_id)}
+    ${facVigente(sid)?`<div class="fac-btns"><button class="btn btn-primary" onclick="facPick(${J},true)">Tomar otra foto</button><button class="btn btn-secondary" onclick="facPick(${J},false)">Elegir archivos</button></div>`
+      :'<div class="muted">Pasaron 24 horas de la recepción: escanéala en Invoice Reader y elígela con «Elegir otra factura».</div>'}
+    <div class="fac-btns"><button class="btn btn-secondary" onclick="facOtra(${facJs(r.read_id)})">Elegir otra factura</button></div>
+    <button class="link-btn" onclick="FACV.malaOk=${facJs(r.read_id)};facBoxRender()">Escribir las ${m.vacias} cantidades a mano</button></div>`;
+}
 // ── Unsure quantities (facDudas in FACTURA-PURE): one card per invoice row, answered from the photo. The answer is
 // FACV.picks['q'+sourceRow] (Retool units), saved with the picks. Answered cards stay in place with Cambiar.
 function facDudasTodas(r, c){
@@ -6098,7 +6118,7 @@ function facAutoGuardar(){
   if(facAvisos(r) && !FACV.ack) return;
   if(FACV.saved && FACV.saved.detalle && FACV.saved.detalle.read_id===r.read_id && !FACV.cambiando) return;
   if(facComparando()) return;
-  const c=facCmp(r); if(c.no_identificados.length || c.dudas.length || (Object.keys(FACV.picks).length && !FACV.recomparar)) return;
+  const c=facCmp(r); if(c.no_identificados.length || c.dudas.length || (c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) || (Object.keys(FACV.picks).length && !FACV.recomparar)) return;
   facGuardar(r, c);
 }
 // «Comparando…» stays up at least FAC_COMP_MS, so the receptor sees the reception being checked against the invoice
@@ -6241,6 +6261,7 @@ function facBoxInner(){
       ${r.totals_ok===false?'<div>Los totales de la factura no cuadran con los renglones leídos.</div>':''}${(r.warnings||[]).map(w=>`<div>· ${escapeHtml(w)}</div>`).join('')}
       <div class="fac-btns">${facVigente(sid)?`<button class="btn btn-secondary" onclick="facPick(${J},true)">Tomar todas las páginas</button><button class="btn btn-secondary" onclick="facPick(${J},false)">Elegir archivos</button>`:''}<button class="btn btn-secondary" onclick="FACV.ack=true;FACV.compStart=0;facBoxRender()">Está completa: comparar</button></div></div>`+volver;
     const c=facCmp(r);
+    if(c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) return h+facMalaHtml(r, c.lectura_mala, sid)+volver;
     if(!c.no_identificados.length && !c.dudas.length && (!Object.keys(FACV.picks).length || FACV.recomparar)) return h+(INI_?facLoaderHtml('Comparando la factura contra la OC…', 'Producto por producto: lo pedido y lo cobrado.'):facLoaderHtml('Comparando la recepción contra la factura…', 'Producto por producto: lo pedido, lo recibido y lo cobrado.'));
     const pend=facComparar({ lines:FACV.lines, todas:I.lineas_todas||[], rows:facFilas(r), picks:{} }).no_identificados;
     const faltan=c.no_identificados.length, reps=facRepPend(r, c), dud=facDudasTodas(r, c), qf=c.dudas.length;
@@ -6248,7 +6269,7 @@ function facBoxInner(){
     const hId=n?`<h2 class="fid-h">${n===1?'¿Qué producto es este renglón?':'¿Qué productos son estos renglones?'}</h2>
       <div class="muted">${n===1?'La factura lo cobra':'La factura los cobra'}, pero el código no coincide con ${n===1?'un solo producto':'un producto'} de la orden.</div>`:'';
     const hQ=nd?`<h2 class="fid-h">${nd===1?'¿Cuánto cobra la factura de este producto?':'¿Cuánto cobra la factura de estos productos?'}</h2>
-      <div class="muted">Invoice Reader no está seguro de la cantidad${nd===1?'':'es'}. Revisa la foto de la factura.</div>`:'';
+      <div class="muted">Invoice Reader no está seguro de ${nd===1?'la cantidad':'las cantidades'}. Revisa la foto de la factura.</div>`:'';
     return h+(n?hId:hQ)+facFotoLink(r.read_id)
       +(tot>1?`<div class="fid-prog"><div class="progress"><div style="width:${Math.round(listos/tot*100)}%"></div></div><b>${listos} de ${tot}</b></div>`:'')
       +pend.map(x=>facIdHtml(x, r, c)).join('')
@@ -7806,7 +7827,26 @@ function demoGenerar(){
       espera:['No pide factura: abre directo en la revisión física con «Sin factura (Mission: ticket escrito a mano)»','«Revisar con la factura» todavía lleva a la lista de Invoice Reader (su lectura cobra 3 de más en cada producto)'],
       como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>Mission Foods</b> → Empezar recepción.' };
   }
-  const contactos={ 'Mission Foods':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
+  /* ── Cafés Prueba (2026-12-09, CH Guadalupe D&D): the scan in the list read almost every quantity as 0 → «Esta lectura de la
+     factura salió mal»; a new photo in the reception reads right (`retoma`). ── */
+  {
+    const prov='Cafés Prueba';
+    const P=(codigo, producto, pedido, sm)=>linea({ code:codigo, producto }, 0, { sku_marca:sm, pedido, temp:'Ambiente' });
+    const ls=[P('7509990004001','Café soluble Prueba clásico 120g',48,'CF01'),P('7509990004002','Café soluble Prueba descafeinado 170g',60,'CF02'),
+      P('7509990004003','Crema para café Prueba 311g',24,'CF03'),P('7509990004004','Cereal de maíz Prueba 500g',32,'CF04'),
+      P('7509990004005','Chocolate en polvo Prueba 357g',120,'CF05'),P('7509990004006','Leche condensada Prueba 375g',36,'CF06')];
+    ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
+    const ref='CP-'+int(10000,99999);
+    invoices.push({ area:pdArea(prov), read_id:'demo-fac-cafes', rec:{ supplier:prov, printed_supplier:'CAFES PRUEBA SA DE CV', reference:ref, totals_ok:true, warnings:[],
+        rows:ls.map((l,i)=>invRow(i+1, l, i===3?l.pedido:0)) },
+      retoma:{ supplier:prov, printed_supplier:'CAFES PRUEBA SA DE CV', reference:ref, totals_ok:true, warnings:[], rows:ls.map((l,i)=>invRow(i+1, l, l.pedido)) } });
+    ent.cf={ key:'cf', titulo:prov, prov, items:ls.map(l=>it({ code:l.codigo, producto:l.producto },{ llego:l.pedido, tipo:'ok' })),
+      espera:['La factura de la lista leyó 0 en 5 de 6 productos → «Esta lectura de la factura salió mal» antes de cualquier pregunta; no se guarda sola',
+        '«Escribir las 5 cantidades a mano» → una tarjeta por producto, «La cantidad no se leyó» (nunca «Son 0 piezas»)',
+        '«Tomar otra foto» (cualquier imagen) → la nueva lectura sale bien y compara sin preguntas'],
+      como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
+  }
+  const contactos={ 'Cafés Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Mission Foods':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
   /* ── Comercial → Códigos (comercial-plan §3a): «Código incorrecto en sistema» scans already in the table, planted once per
      test (DEMO.st.codPlantado). SKU by barcode, SKU by exact name, no SKU, one scanned code on two products, and one more. ── */
   const codigosEspera=[];
@@ -7933,7 +7973,7 @@ function demoGenerar(){
       '2 renglones de Arca sin clave: aparte en «Sin clave en la factura», sin botones',
       '«Descargar CSV para Retool» trae SKU Calii y SKU Proveedor de todos los que tienen producto; «Subir archivo» con otro CSV reemplaza la lista');
   }
-  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -7944,7 +7984,9 @@ function demoOrdenes(q){
   return d;
 }
 // Invoice Reader's /api/recepcion: start → PUT pages → submit → read (processing ~5 s, then the planted invoice); list; photos
-function demoInvDe(sid){ const a=String(sid||'').split('__')[1]; return DEMO.data.invoices.find(v=>v.area===a) || DEMO.data.invoices[0]; }
+// A photo taken in the reception reads `retoma` when the planted invoice has one (Cafés Prueba: the list's scan read badly)
+function demoInvDe(sid){ const a=String(sid||'').split('__')[1], v=DEMO.data.invoices.find(v=>v.area===a) || DEMO.data.invoices[0];
+  return v.retoma ? Object.assign({}, v, { rec:v.retoma }) : v; }
 async function demoIr(b){
   const docs=DEMO.st.irDocs||(DEMO.st.irDocs=[]), hoy=todayStr();
   if(b.action==='start'){ const id='demo-doc-'+Date.now().toString(36); docs.unshift({ id, sid:b.sessionId, t:null }); DEMO_SAVE();
