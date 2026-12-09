@@ -71,15 +71,16 @@ const coca = { rowIndex: 0, producto: 'Refresco Coca Cola Original 355ml (12-pac
 const lata = { rowIndex: 1, producto: 'Refresco lata Coca Cola 355ml', barcode: '7501055300075', sku_key: '7501055300075', kgpz: 'Pz', esperado: 24, sku_marca: '59' };
 const row = (sourceRow, l, piezas, extra = {}) => ({ sourceRow, matchKeys: [l.barcode, l.sku_marca], piezas, confident: true, quantityOk: true,
   productName: l.producto, printedDescription: l.producto.toUpperCase(), printedCodes: [], candidates: [], ...extra });
-const cocaRow = row(1, coca, 3, { packKind: 'pack', packSize: 12, retoolUnit: 'paquete', piezasSueltas: 36 });
-const lataRow = row(2, lata, 24, { packKind: null, packSize: null, retoolUnit: 'pieza', piezasSueltas: null });
+const cocaRow = row(1, coca, 3, { packKind: 'pack', packSize: 12, retoolUnit: 'paquete', facturaImprime: 36 });
+const lataRow = row(2, lata, 24, { packKind: null, packSize: null, retoolUnit: 'pieza', facturaImprime: null });
 
-test('invoice in paquetes: CAJAS 3 / PIEZAS 36 vs OC 36 answered «3 paquetes (36 piezas)» → nothing to report', () => {
+test('invoice in paquetes: CAJAS 3 / PIEZAS 36 vs OC 36 answered «3 paquetes» → nothing to report', () => {
   const ini = facInicio(facComparar({ lines: [coca, lata], todas: [], rows: [cocaRow, lataRow] }));
   const x = ini.lineas.find(l => l.sku_key === coca.sku_key);
   assert.equal(x.facturado, 3);
   assert.equal(x.pack_n, 12);
-  assert.equal(x.piezas_sueltas, 36);
+  assert.equal(x.factura_imprime, 36, '«3 paquetes (la factura imprime 36)»');
+  assert.equal(x.piezas_sueltas, undefined, 'one pack = one piece: no loose pieces');
   assert.equal(x.pack_retool, true, 'the read counted paquetes: it may settle the OC unit');
   const P = packPedido(coca.esperado, packN(coca.producto, coca.kgpz), 'piezas').P;
   assert.deepEqual(facObjetivo(x, P), { obj: 3, fac: 3, de_mas: 0 });
@@ -95,7 +96,7 @@ test('the same invoice against «36 paquetes»: 33 paquetes not billed, nothing 
 });
 
 test('a pack row nobody is sure of (picked by hand, no paquete unit) is «cantidad por revisar»', () => {
-  const picked = row(1, coca, 36, { matchKeys: [], confident: false, packKind: null, packSize: null, retoolUnit: null, piezasSueltas: null });
+  const picked = row(1, coca, 36, { matchKeys: [], confident: false, packKind: null, packSize: null, retoolUnit: null, facturaImprime: null });
   const c = facComparar({ lines: [coca], todas: [{ sku_key: coca.sku_key, pedido: 3, recibido: 3 }], rows: [picked], picks: { 1: coca.sku_key } });
   assert.equal(c.lineas[0].revisar, 'cantidad');
   assert.equal(c.no_fisico, undefined);
@@ -109,10 +110,18 @@ test('old record rows (no packKind) are compared as before', () => {
   assert.equal(c.flagged.length, 0);
 });
 
+test('an older read with piezasSueltas: ignored, nothing derived from it', () => {
+  const c = facComparar({ lines: [coca], todas: [], rows: [row(1, coca, 3, { packKind: 'pack', packSize: 12, retoolUnit: 'paquete', piezasSueltas: 36 })] });
+  assert.equal(c.lineas[0].facturado, 3);
+  assert.equal(c.lineas[0].piezas_sueltas, undefined);
+  assert.equal(c.lineas[0].factura_imprime, undefined);
+});
+
 test('single items: no pack fields anywhere', () => {
   const c = facComparar({ lines: [lata], todas: [{ sku_key: lata.sku_key, pedido: 24, recibido: 24 }], rows: [lataRow] });
   assert.equal(c.lineas[0].pack_n, undefined);
   assert.equal(c.lineas[0].piezas_sueltas, undefined);
+  assert.equal(c.lineas[0].factura_imprime, undefined);
   assert.ok(c.limpia);
 });
 
@@ -134,13 +143,12 @@ if (['arca-2026-11-20-envio.json', 'arca-2026-11-20-events.json'].every(f => exi
     assert.deepEqual(packEnDe(3, l.esperado, N), { en: 'piezas', exacto: true });
     const P = packPedido(l.esperado, N, 'piezas').P;
     assert.equal(P, 3);
-    // Invoice Reader's rebuilt record: CAJAS 3 / PIEZAS 36 → piezas 3, piezasSueltas 36
-    const rows = [row(1, l, 3, { packKind: 'pack', packSize: 12, retoolUnit: 'paquete', piezasSueltas: 36 })];
+    // Invoice Reader's rebuilt record (contract 1): CAJAS 3 / PIEZAS 36 → piezas 3, facturaImprime 36
+    const rows = [row(1, l, 3, { packKind: 'pack', packSize: 12, retoolUnit: 'paquete', facturaImprime: 36 })];
     const ini = facInicio(facComparar({ lines: envio.lines, todas: [], rows }));
     const o = facObjetivo(ini.lineas[0], P);
     assert.equal(o.obj, 3, 'Completo means 3 paquetes');
     const recibido = o.obj;                                             // Completo
-    assert.equal(recibido * N, 36, '3 paquetes · 36 piezas');
     const fin = facCierre(ini, [{ sku_key: l.sku_key, pedido: P, recibido, kgpz: 'Pz', pack_n: N }]);
     assert.equal(fin.lineas[0].no_fisico, 0);
     assert.equal(fin.conteo.no_fisico, 0, 'no «cobradas que no llegaron»');

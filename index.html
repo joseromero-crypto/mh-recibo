@@ -386,6 +386,12 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .hub-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .hub-btns button{min-height:36px;padding:0 14px;border-radius:var(--r-pill);border:1.5px solid var(--c-line);background:var(--c-white);color:var(--c-ink);font-size:13px;font-weight:600;cursor:pointer}
 .hub-btns button.sel{background:var(--c-ink);border-color:var(--c-ink);color:var(--c-white)}
+.fp-wrap{overflow-x:auto;margin:4px 0 14px}
+.fp-t{width:100%;border-collapse:collapse;font-size:13px}
+.fp-t th,.fp-t td{padding:7px 8px;border-bottom:1px solid var(--c-line);text-align:left;vertical-align:top}
+.fp-t th{font-size:12px;font-weight:600;color:var(--c-muted)}
+.fp-t td.n,.fp-t th.n{text-align:right;white-space:nowrap}
+.fp-t td.z{color:var(--c-muted)}
 .cal-sw.pd-ok{background:var(--c-teal)} .cal-sw.pd-mal{background:var(--c-danger)} .cal-sw.pd-esp{background:var(--c-pend)}
 .ent-sec{font-size:12px;font-weight:700;color:var(--c-muted);margin:8px 0 2px}
 .ent-item{font-size:13px;padding:2px 0}
@@ -3542,9 +3548,11 @@ function pdPackInfo(l){
 // Quantity text: «3 paquetes» on a pack line, «12 pz» / «1.50 kg» elsewhere. r: a row or line with kgpz and pack (N)
 function pkU(v, r){ return r.pack ? (Math.round(Number(v))===1?'paquete':'paquetes') : unitOf(r.kgpz); }
 function pkTxt(v, r){ return fmtQty(v, r.kgpz)+' '+pkU(v, r); }
-function pkNota(v, r){ return r.pack ? `<span class="pk-nota">= ${fmtQty(Number(v)*r.pack,'Pz')} piezas</span>` : ''; }
-function pkH(v, r){ return pkTxt(v, r)+(r.pack?' '+pkNota(v, r):''); }
-function pkPlano(v, r){ return pkTxt(v, r)+(r.pack?` (${fmtQty(Number(v)*r.pack,'Pz')} piezas)`:''); }
+// One pack = one piece (Jose, 2026-12-08): every number is in Retool units, never pack × N loose pieces. pkNota / pkH /
+// pkPlano used to add «= 36 piezas»; they stay as names so callers keep reading, and now say only «3 paquetes».
+function pkNota(v, r){ return ''; }
+function pkH(v, r){ return pkTxt(v, r); }
+function pkPlano(v, r){ return pkTxt(v, r); }
 function pdLineaPk(l){ return { kgpz:l.kgpz, pack:packN(l.producto, l.kgpz) }; }
 // The invoice step is on screen until it's compared (or skipped) and the receptor taps «Empezar revisión física»
 function pdFacPaso(){ return pdFacPrimero() && !S.closedInfo && !(pdFacIni() && S.facOk); }
@@ -3579,7 +3587,7 @@ function facIniGuardadaHtml(S0){
   if(ns.length) h+=act(`Regresar si llegan · ${ns.length}`, 'La factura los cobra pero no están en la OC: no se reciben. Que el proveedor los quite de la factura.',
     it(ns, x=>`<span>${escapeHtml(x.producto)}</span><b>${x.piezas!=null?facQ(x.piezas,x):'¿?'}</b>`));
   if(dm.length) h+=act(`Cobra más de lo pedido · ${dm.length}`, 'Se reciben solo las piezas de la OC; lo de más se regresa y se quita de la factura.',
-    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.piezas_sueltas)} · OC ${fmtQty(x.pedido,'Pz')}</small></span><b>${facQ(x.de_mas,x)}</b>`));
+    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · OC ${fmtQty(x.pedido,'Pz')}</small></span><b>${facQ(x.de_mas,x)}</b>`));
   if(nofac.length) h+=`<div class="fac-sec">No vienen en la factura · ${nofac.length}</div><div class="muted" style="margin-bottom:6px">Quedan como faltante, sin preguntar. Si alguno llega, escanéalo: se recibe y se reporta para que lo agreguen a la factura.</div>`
     +it(nofac, l=>`<span>${escapeHtml(l.producto)}</span><b>OC ${fmtQty(l.esperado,l.kgpz)}${pdLineaPk(l).pack?'':' '+unitOf(l.kgpz)}</b>`);
   if(rv.length) h+=`<div class="fac-sec">Se revisan contra la OC · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg':'La cantidad de la factura no se leyó bien'}</small></span><b>OC ${fmtQty(x.pedido,x.kgpz)} ${unitOf(x.kgpz)}</b>`);
@@ -3655,17 +3663,16 @@ function pdBLineHtml(r){
     // Rechazo first asks the same thing, counting what is rejected, then opens the rechazo form against that reading
     const otros=rq ? `<div class="pdb-btns"><button class="btn btn-secondary" onclick="pdBConteo('${sk}')">Otra cantidad</button><button class="btn btn-secondary" onclick="pdBRechQ(null)">Cancelar rechazo</button></div>`
       : `<div class="${res?'pdb-btns3':'pdb-btns'}"><button class="btn btn-secondary" onclick="pdBConteo('${sk}')">Otra cantidad</button><button class="btn btn-secondary" onclick="pdBRechQ('${sk}')">Rechazo</button>${res?`<button class="btn btn-secondary" onclick="pdBLlegoNada('${sk}')">No llegó</button>`:''}</div>`;
-    h+=`<div class="pdb-packq"><div class="sep-q">${rq?`Rechazo · Viene en paquetes de ${n} piezas. ¿Qué llegó, contando lo que rechazas?`:`Viene en paquetes de ${n} piezas. ¿Qué llegó?`}</div>
-      <div class="pdb-btns"><button class="btn btn-secondary btn-main" onclick="pdBLlego('${sk}','piezas')">${q(a)} paquete${a===1?'':'s'}<small>${q(oc)} piezas</small></button>
-      <button class="btn btn-secondary btn-main" onclick="pdBLlego('${sk}','paquetes')">${q(oc)} paquetes<small>${q(oc*n)} piezas</small></button></div>
+    h+=`<div class="pdb-packq"><div class="sep-q">${rq?`Rechazo · Paquete de ${n}. ¿Cuántos paquetes llegaron, contando los que rechazas?`:`Paquete de ${n}. ¿Cuántos paquetes llegaron?`}</div>
+      <div class="pdb-btns"><button class="btn btn-secondary btn-main" onclick="pdBLlego('${sk}','piezas')">${q(a)} paquete${a===1?'':'s'}</button>
+      <button class="btn btn-secondary btn-main" onclick="pdBLlego('${sk}','paquetes')">${q(oc)} paquetes</button></div>
       ${otros}
       ${r.pend?'':`<button class="link-btn" style="margin-top:0" onclick="pdBCancel()">Dejar como estaba</button>`}${codMal}</div>`;
   } else if(editing && f){
-    const kg=r.kgpz==='Kg', m=f.motivo, pz=!!(r.pack && f.pz);
+    const kg=r.kgpz==='Kg', m=f.motivo, pz=false; // pack lines are typed in paquetes only (one pack = one piece)
     if(!r.pend && S.pdEdit!==r.sku && r.ack) h+=`<div class="pdb-pns"><b>Producto ya revisado</b>${pdBYaTxt(r)}. Si guardas, tu respuesta reemplaza la anterior.</div>`;
-    // Pack line: typed in paquetes (default) or piezas, converted to paquetes on Guardar
-    const sw=r.pack?`<div class="pk-switch"><button class="choice ${pz?'':'sel'}" onclick="pdBUnidad(false)">Paquetes</button><button class="choice ${pz?'sel':''}" onclick="pdBUnidad(true)">Piezas</button></div>`:'';
-    const lim=v=>pz?`${q(v*r.pack)} piezas`:r.pack?pkTxt(v,r):q(v);
+    const sw='';
+    const lim=v=>r.pack?pkTxt(v,r):q(v);
     const qn=r.pack?(pz?'piezas':'paquetes'):'', PB=f.llegaron!=null?Math.min(f.llegaron,P):P;
     if(f.kind==='conteo') h+=`<div style="margin-top:10px"><div class="sep-q">¿Cuánt${pz?'as piezas':'os paquetes'} llegaron? ${f.rech?'En total, contando los que rechazas.':'Solo lo que recibes, sin lo que rechazas.'}</div>${sw}
         <input id="pdb-n" class="text-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
@@ -3761,11 +3768,10 @@ function pdMarcar(sku, marca, extra){
 }
 function pdBGuardar(sku){
   const f=S.pdForm, l=S.lines.get(sku), i=document.getElementById('pdb-n'), err=document.getElementById('pdb-err'); if(!f || !l || !i) return;
-  const P=pdObjDe(sku), L=pdLineaPk(l), N=L.pack, pz=!!(N && f.pz), q=v=>fmtQty(v,l.kgpz), u=unitOf(l.kgpz);
-  const T=v=>pz?`${q(v*N)} piezas`:N?pkTxt(v,L):`${q(v)} ${u}`;
-  // Pack line typed in piezas: whole paquetes only, converted (capturado_pz keeps what was typed)
-  const leer=zero=>{ const v=parseQty(i.value, l.kgpz, zero); if(v==null || !pz) return { n:v };
-    const c=packDePiezas(v, N); return c==null ? { mal:`${q(v)} piezas no son paquetes completos: cada paquete trae ${N}. Escribe un múltiplo de ${N} o cámbialo a Paquetes.` } : { n:c, capturado_pz:v }; };
+  const P=pdObjDe(sku), L=pdLineaPk(l), N=L.pack, pz=false, q=v=>fmtQty(v,l.kgpz), u=unitOf(l.kgpz);
+  const T=v=>N?pkTxt(v,L):`${q(v)} ${u}`;
+  // Pack lines are typed in paquetes only (one pack = one piece, 2026-12-08); older marcas may carry capturado_pz
+  const leer=zero=>({ n:parseQty(i.value, l.kgpz, zero) });
   if(f.kind==='conteo'){
     // «Otra cantidad»: the count decides the reading (nearer of oc/N and oc), then Completo / Faltante / Excedente against it
     const x=leer(true), c=x.n;
@@ -3805,7 +3811,7 @@ function pdBGuardar(sku){
     toast(`✓ ${l.producto}: ${N?pkPlano(n,L):q(n)+' '+u} rechazad${N?'os':'as'}`);
   }
 }
-function pdBTodas(sku){ const l=S.lines.get(sku), i=document.getElementById('pdb-n'); if(l && i){ const N=pdLineaPk(l).pack, P0=pdObjDe(sku), P=S.pdForm.llegaron!=null?Math.min(S.pdForm.llegaron,P0):P0; i.value=fmtQty(N && S.pdForm.pz?P*N:P,l.kgpz); if(S.pdForm.motivo) pdBGuardar(sku); else document.getElementById('pdb-err').textContent='Elige por qué: fecha corta, dañada u otro.'; } }
+function pdBTodas(sku){ const l=S.lines.get(sku), i=document.getElementById('pdb-n'); if(l && i){ const N=pdLineaPk(l).pack, P0=pdObjDe(sku), P=S.pdForm.llegaron!=null?Math.min(S.pdForm.llegaron,P0):P0; i.value=fmtQty(P,l.kgpz); if(S.pdForm.motivo) pdBGuardar(sku); else document.getElementById('pdb-err').textContent='Elige por qué: fecha corta, dañada u otro.'; } }
 // Answer to «¿n paquetes de c piezas, o n piezas?» (pdBGuardar). detalle.caja_pregunta keeps what was typed and the answer.
 // Kg Faltante / Excedente: the weight typed decides (below the OC = Faltante, equal = Completo, above = Excedente)
 function pdBKgGuardar(sku, P, i, err){
@@ -3994,7 +4000,7 @@ function pdFinRender(){
 async function pdCopiarFacturar(rv){
   const rows=(rv?RV.rows:pdRows()).filter(r=>r.rec>0);
   // Recibido is what Retool counts: paquetes on a pack line (the piezas go in Und, as a reminder)
-  const txt=['Código\tProducto\tRecibido\tUnd'].concat(rows.map(r=>[r.barcode, r.producto, fmtQty(r.rec,r.kgpz), r.pack?`${pkU(r.rec,r)} (${fmtQty(r.rec*r.pack,'Pz')} piezas)`:unitOf(r.kgpz)].join('\t'))).join('\n');
+  const txt=['Código\tProducto\tRecibido\tUnd'].concat(rows.map(r=>[r.barcode, r.producto, fmtQty(r.rec,r.kgpz), r.pack?pkU(r.rec,r):unitOf(r.kgpz)].join('\t'))).join('\n');
   try{ await navigator.clipboard.writeText(txt); }
   catch(_){ const t=document.createElement('textarea'); t.value=txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
   toast('✓ Lista copiada');
@@ -5458,7 +5464,10 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
     }
     rs.forEach((r,i)=>qRow.set(r.sourceRow, qs[i]));
     const dudosa=(!kg && !pn) ? duda.length>0 : rs.some(r=>r.piezas==null || r.quantityOk===false || (pn>0 && 'packKind' in r && r.retoolUnit!=='paquete'));
-    if(pn){ x.pack_n=pn; const ps=rs.map(r=>r.piezasSueltas); if(ps.every(v=>v!=null)) x.piezas_sueltas=facR2(ps.reduce((s,v)=>s+Number(v),0));
+    // factura_imprime: what the invoice printed when it isn't the Retool count (Invoice Reader contract 1, `facturaImprime`;
+    // null = same number). piezasSueltas (older reads) is never read: one pack = one piece (2026-12-08).
+    if(rs.some(r=>r.facturaImprime!=null && r.piezas!=null)) x.factura_imprime=facR2(rs.reduce((s,r)=>s+Number(r.facturaImprime!=null?r.facturaImprime:r.piezas)||0,0));
+    if(pn){ x.pack_n=pn;
       // pack_retool: every row says it counted paquetes (Invoice Reader ≥ faf84a4). Only then can the invoice settle paquetes vs piezas.
       if(rs.every(r=>r.retoolUnit==='paquete')) x.pack_retool=true; }
     if(kg || dudosa){ x.revisar=kg?'kg':'cantidad'; x.facturado=dudosa?null:facR2(qs.reduce((s,v)=>s+Number(v),0)); }
@@ -5631,6 +5640,7 @@ async function irStub(b){
   if(b.action==='list') return { reads:IR_STUB.rec?[Object.assign({ read_id:'stub-list', status:'done', error:null, invoice_date:todayStr(), external_ref:null, purpose:'captura',
     created_at:new Date(Date.now()-3600e3).toISOString(), scanned_by:'Auxiliar de prueba' }, IR_STUB.rec)]:[] };
   if(b.action==='photos') return { photos:[{ page:1, url:'icon-512.png' }] };
+  if(b.action==='fotosProblemas') return await (await fetch('fixtures/fotos_problemas.json',{cache:'no-store'})).json(); // missing → «Todavía no disponible»
 }
 
 /* ── Photos waiting to be sent live in IndexedDB, so a reload or a lost signal never loses them ── */
@@ -6066,11 +6076,13 @@ function facReporteCsv(csv, d){
 
 // The invoice check, in what the receptor does next: Regresar (not in the OC) and Reportar (billed but not received / above the
 // OC) as big separate blocks, then what needs a manual look (live test 2026-11-18: the small grey box hid them).
-// Invoice quantities: paquetes on a pack line (pack_n, Retool units), the piezas as the muted note; pz elsewhere
-function facQ(v, x, sueltas){
+// Invoice quantities, always in Retool units: paquetes on a pack line (pack_n), pz elsewhere. `imprime` = the number the
+// invoice printed for it when that isn't the Retool count (factura_imprime: Arca CAJAS 3 / PIEZAS 36 → «3 paquetes (la
+// factura imprime 36)»). Never pack × N (one pack = one piece, 2026-12-08); old reviews' piezas_sueltas is ignored.
+function facQ(v, x, imprime){
   const n=x && x.pack_n, k=(x && x.kgpz)||'Pz';
-  if(!n) return `${fmtQty(v,k)} ${unitOf(k)}`;
-  return `${fmtQty(v,'Pz')} paquete${Math.round(Number(v))===1?'':'s'} <span class="pk-nota">= ${fmtQty(sueltas!=null?sueltas:Number(v)*n,'Pz')} piezas</span>`;
+  const t=n ? `${fmtQty(v,'Pz')} paquete${Math.round(Number(v))===1?'':'s'}` : `${fmtQty(v,k)} ${unitOf(k)}`;
+  return t+(imprime!=null && facR2(imprime)!==facR2(v) ? ` <span class="pk-nota">(la factura imprime ${fmtQty(imprime,'Pz')})</span>` : '');
 }
 function facResultadoHtml(d, soloVer){
   const u='pz', it=(a, fn)=>a.map(x=>`<div class="fac-item">${fn(x)}</div>`).join('');
@@ -6082,12 +6094,12 @@ function facResultadoHtml(d, soloVer){
   if(ns.length) h+=act(`Reportar: no están en la OC · ${ns.length}`, 'La factura los cobra sin estar pedidos: que el proveedor los quite. Si llegaron, se regresan.',
     it(ns, x=>`<span>${escapeHtml(x.producto)}</span><b>${x.piezas!=null?facQ(x.piezas,x):'¿?'}</b>`));
   if(nf.length) h+=act(`Reportar: cobradas que no llegaron · ${nf.length}`, 'La factura cobra piezas que no recibimos en físico. Que el proveedor las quite de la factura.',
-    it(nf, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.piezas_sueltas)} · recibido ${facQ(x.recibido,x)}</small></span><b>${facQ(x.no_fisico,x)}</b>`));
+    it(nf, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · recibido ${facQ(x.recibido,x)}</small></span><b>${facQ(x.no_fisico,x)}</b>`));
   if(dm.length) h+=act(`Reportar: más de lo pedido · ${dm.length}`, 'La factura cobra más piezas de las que pide la OC.',
-    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.piezas_sueltas)} · pedido ${facQ(x.pedido,x)}</small></span><b>${facQ(x.de_mas,x)}</b>`));
+    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · pedido ${facQ(x.pedido,x)}</small></span><b>${facQ(x.de_mas,x)}</b>`));
   if(sf.length) h+=act(`Reportar: llegaron sin facturar · ${sf.length}`, 'Se recibieron pero la factura no los cobra. Que el proveedor los agregue a la factura.',
     it(sf, x=>`<span>${escapeHtml(x.producto)}</span><b>${fmtQty(x.recibido,x.kgpz)} ${unitOf(x.kgpz)}</b>`));
-  if(rv.length) h+=`<div class="fac-sec">Revisar a mano · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg: compara a mano':x.facturado!=null?'No se supo si la factura cobra piezas o paquetes':'La cantidad de la factura no se leyó bien'}${x.facturado!=null?' · factura '+facQ(x.facturado,x,x.piezas_sueltas):''} · recibido ${facQ(x.recibido,x)}</small></span><b>revisar</b>`);
+  if(rv.length) h+=`<div class="fac-sec">Revisar a mano · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg: compara a mano':x.facturado!=null?'No se supo si la factura cobra piezas o paquetes':'La cantidad de la factura no se leyó bien'}${x.facturado!=null?' · factura '+facQ(x.facturado,x,x.factura_imprime):''} · recibido ${facQ(x.recibido,x)}</small></span><b>revisar</b>`);
   return h+`<div class="note" style="margin-top:8px">Solo se paga lo pedido <b>y</b> recibido.${soloVer?'':' ¿El proveedor trajo algo que faltaba? Usa «Corregir lo recibido» en el producto.'}</div>`;
 }
 // Comercial: the saved invoice review only (latest 'factura' that isn't the start's comparison), nothing to pick or save
@@ -6287,12 +6299,12 @@ async function admLogin(){
   if(!pin || v!==pin){ err.innerHTML='<div class="err-box">PIN incorrecto.</div>'; return; }
   ADM.ok=true; renderAdmin();
 }
-function admTab(t){ ADM.tab=t; renderAdmin(); }
+function admTab(t){ ADM.tab=t; if(t==='fotos'){ ADM.fp=undefined; ADM.fpHub=null; } renderAdmin(); }
 async function renderAdmin(){
-  const tabs=[['recep','Recepciones'],['cal','Calendario'],['prov','Proveedores'],['resp','Respaldos'],['recept','Receptores'],['codigos','Códigos'],['slack','Slack'],['alert',`Alertas${ADM.alertCount?' ('+ADM.alertCount+')':''}`],['demo','Modo prueba']];
+  const tabs=[['recep','Recepciones'],['cal','Calendario'],['prov','Proveedores'],['resp','Respaldos'],['recept','Receptores'],['codigos','Códigos'],['slack','Slack'],['fotos','Fotos con problemas'],['alert',`Alertas${ADM.alertCount?' ('+ADM.alertCount+')':''}`],['demo','Modo prueba']];
   document.getElementById('admin-body').innerHTML=`<div class="tabs">${tabs.map(([k,n])=>`<button class="choice ${ADM.tab===k?'sel':''}" onclick="admTab('${k}')">${n}</button>`).join('')}</div><div id="adm-tab"><div class="muted">Cargando…</div></div>`;
   admAlertCount();
-  try{ await ({ recep:admRecepciones, cal:admCalendario, prov:admProveedores, resp:admRespaldos, recept:admReceptores, codigos:admCodigos, slack:admSlack, alert:admAlertas, demo:admDemo })[ADM.tab](document.getElementById('adm-tab'), 'admin'); }
+  try{ await ({ recep:admRecepciones, cal:admCalendario, prov:admProveedores, resp:admRespaldos, recept:admReceptores, codigos:admCodigos, slack:admSlack, fotos:admFotos, alert:admAlertas, demo:admDemo })[ADM.tab](document.getElementById('adm-tab'), 'admin'); }
   catch(e){ document.getElementById('adm-tab').innerHTML=`<div class="err-box">${isNetErr(e)?'Sin conexión.':'Error: '+escapeHtml(e.message)}</div>`; }
 }
 /* ── Comercial (comercial-plan §0): the same Calendario / Proveedores / Códigos renderers as Admin, called with
@@ -6358,17 +6370,60 @@ async function admRecepciones(){
   });
   document.getElementById('adm-tab').innerHTML=h||'<div class="empty-hint">Sin recepciones.</div>';
 }
+/* FOTOS-PURE:BEGIN — Admin → Fotos con problemas (2026-12-08, Jose). Invoice Reader's recepción endpoint, action
+   `fotosProblemas` (body {}; read-only, ~2 s): { generado, since, days, labels:{ sinTotal, chueca, noCuadra, noLeida },
+   groups:[{ hub, who, reads, withProblems, counts:{…} }] (most problems first), issues:[{ at, hub, who, supplier, reference,
+   problems:[key…] }] (newest first) }. who = the receptor of the reception's `abrir` event. No DOM, no globals:
+   tests/fotos.test.mjs evals this block. fpVista(data, hub) → what the tab shows for one hub (null = every hub), or null when
+   the answer isn't usable (reader not deployed yet → «Todavía no disponible»). */
+const FP_KEYS=['sinTotal','chueca','noCuadra','noLeida'];
+const FP_LABELS={ sinTotal:'No se ve el total', chueca:'Foto chueca o doblada', noCuadra:'El total no cuadra', noLeida:'No se pudo leer' };
+function fpVista(data, hub){
+  if(!data || !Array.isArray(data.groups) || !Array.isArray(data.issues)) return null;
+  const labels=Object.assign({}, FP_LABELS, data.labels||{});
+  const keys=FP_KEYS.concat(Object.keys(data.labels||{}).filter(k=>!FP_KEYS.includes(k)));
+  const hubs=[...new Set(data.groups.map(g=>g.hub).concat(data.issues.map(i=>i.hub)).filter(Boolean))].sort();
+  const de=x=>!hub || x.hub===hub;
+  const groups=data.groups.filter(de).map(g=>({ hub:g.hub||'', who:g.who||'', reads:Number(g.reads)||0, withProblems:Number(g.withProblems)||0,
+    counts:Object.fromEntries(keys.map(k=>[k, Number((g.counts||{})[k])||0])) }));
+  const issues=data.issues.filter(de).map(i=>({ at:i.at||'', hub:i.hub||'', who:i.who||'', supplier:i.supplier||'', reference:i.reference||'',
+    problems:(i.problems||[]).filter(k=>labels[k]) }));
+  const tot={ reads:0, withProblems:0, counts:Object.fromEntries(keys.map(k=>[k,0])) };
+  for(const g of groups){ tot.reads+=g.reads; tot.withProblems+=g.withProblems; for(const k of keys) tot.counts[k]+=g.counts[k]; }
+  return { labels, keys, hubs, groups, issues, tot, days:Number(data.days)||null, since:data.since||null, generado:data.generado||null };
+}
+/* FOTOS-PURE:END */
+async function admFotos(el){
+  if(ADM.fp===undefined){ el.innerHTML='<div class="muted">Cargando…</div>';
+    try{ ADM.fp=await irPost({ action:'fotosProblemas' }); }catch(_){ ADM.fp=null; } }
+  const v=fpVista(ADM.fp, ADM.fpHub||null);
+  if(!v){ el.innerHTML=`<div class="info-card"><b>Fotos con problemas</b><div class="muted">Todavía no disponible.</div></div>`; return; }
+  const e=escapeHtml, hn=h=>e(hubName(h)), cel=n=>`<td class="n${n?'':' z'}">${n?`<b>${n}</b>`:'0'}</td>`;
+  const fecha=iso=>{ const d=new Date(iso); return isNaN(d)?e(iso):`${fechaLarga(localDateStr(d))} · ${localHM(d)}`; };
+  let h=`<div class="muted" style="margin-bottom:8px">Fotos de factura que Invoice Reader leyó mal o no pudo leer${v.days?`, últimos ${v.days} días`:''}. Por hub y por persona, para enseñar a tomar mejor la foto.${v.generado?` Actualizado ${fecha(v.generado)}.`:''}</div>`;
+  h+=`<div class="hub-btns"><button class="${ADM.fpHub?'':'sel'}" onclick="admFotosHub(null)">Todos</button>${v.hubs.map(x=>`<button class="${ADM.fpHub===x?'sel':''}" onclick="admFotosHub(${facJs(x)})">${hn(x)}</button>`).join('')}</div>`;
+  if(!v.groups.length && !v.issues.length){ el.innerHTML=h+'<div class="empty-hint">Sin fotos con problemas.</div>'; return; }
+  h+=`<div class="fp-wrap"><table class="fp-t"><thead><tr>${ADM.fpHub?'':'<th>Hub</th>'}<th>Persona</th><th class="n">Lecturas</th><th class="n">Con problemas</th>${v.keys.map(k=>`<th class="n">${e(v.labels[k])}</th>`).join('')}</tr></thead><tbody>`
+    +v.groups.map(g=>`<tr>${ADM.fpHub?'':`<td>${hn(g.hub)}</td>`}<td>${e(g.who||'—')}</td><td class="n">${g.reads}</td>${cel(g.withProblems)}${v.keys.map(k=>cel(g.counts[k])).join('')}</tr>`).join('')
+    +`<tr>${ADM.fpHub?'':'<td></td>'}<td><b>Total</b></td><td class="n"><b>${v.tot.reads}</b></td>${cel(v.tot.withProblems)}${v.keys.map(k=>cel(v.tot.counts[k])).join('')}</tr></tbody></table></div>`;
+  h+=`<div class="fac-sec">Fotos · ${v.issues.length}</div><div class="fp-wrap"><table class="fp-t"><thead><tr><th>Fecha</th>${ADM.fpHub?'':'<th>Hub</th>'}<th>Persona</th><th>Proveedor</th><th>Folio</th><th>Problema</th></tr></thead><tbody>`
+    +v.issues.map(i=>`<tr><td style="white-space:nowrap">${fecha(i.at)}</td>${ADM.fpHub?'':`<td>${hn(i.hub)}</td>`}<td>${e(i.who||'—')}</td><td>${e(i.supplier)}</td><td>${e(i.reference)}</td><td>${i.problems.map(k=>e(v.labels[k])).join(' · ')}</td></tr>`).join('')
+    +`</tbody></table></div>`;
+  el.innerHTML=h;
+}
+function admFotosHub(h){ ADM.fpHub=h; admFotos(document.getElementById('adm-tab')); }
 /* ENTRADAS-PURE:BEGIN — closed supplier reception vs what Retool shows as entered (comercial-plan §1). No DOM, no globals:
    tests/entradas.test.mjs evals this block. `data` = rec_pd_entradas.data of the hub: { ocs: { "<Num Oc>": { p, f,
    l:[[codigo, item, entrada, 'Kg'|'Pz'], …] } } }. Match: Num Oc = the reception's num_oc, then the line by barcode (leading
    zeros off, like codeKey), else the exact name (normName); a barcode row that names another product loses to a row with
-   our exact name. Units: Retool's, like the OC — a pack line ordered in piezas
-   (pedido_en 'piezas') compares recibido × pack_n. Compared against our Recibido, never Pedido. Kg: CH tolerance. */
+   our exact name. Units: Retool's. Recibido is already in Retool units (a pack = one piece, Jose 2026-12-08), so it is
+   compared as is, whatever unit the OC was written in (Sigma, Cumbres 2026-12-05: 5 two-packs received and entered as 5
+   were flagged «10 vs 5» when this multiplied by pack_n). Compared against our Recibido, never Pedido. Kg: CH tolerance. */
 function entCodigo(c){ const s=String(c==null?'':c).replace(/\s+/g,'').replace(/\.0+$/,''); return /^\d+$/.test(s) ? (s.replace(/^0+/,'')||s) : s.toUpperCase(); }
 function entNombre(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); }
 const entR2=n=>Math.round(Number(n)*100)/100;
-// Recibido in the OC's unit
-function entRecibidoOC(l){ const r=Number(l.recibido)||0; return l.pack_n>0 && l.pedido_en==='piezas' ? entR2(r*l.pack_n) : r; }
+// Recibido in Retool units (never × pack_n)
+function entRecibidoOC(l){ return Number(l.recibido)||0; }
 /* rec: the cerrar detalle ({ num_oc, lineas_todas }). → { estado, ocs, faltan, difs }
      estado 'verde' every OC in Resumen and every line equal · 'rojo' at least one line differs · 'amarillo' an OC isn't in
      Resumen yet (no difference found in the ones that are) · 'sin_oc' no Num Oc to match · 'sin_detalle' no lineas_todas.
@@ -7600,7 +7655,7 @@ function demoGenerar(){
     ent.pb={ key:'pb', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → marca <b>las dos órdenes</b> (una está atrasada) → Empezar recepción.' };
   }
   /* ── Paquetes (2026-11-23): the San Nicolás Arca case. OC 36 of a 12-pack (written in piezas), invoice CAJAS 3 / PIEZAS 36
-     (Invoice Reader gives piezas 3 + piezasSueltas 36), 3 paquetes arrive. Plus a pack Pedido that can only be paquetes
+     (Invoice Reader gives piezas 3 + facturaImprime 36), 3 paquetes arrive. Plus a pack Pedido that can only be paquetes
      (61 on a 4-pack), a pack line short in piezas, a «caja 18pz» contents item and single cans, which look as before. ── */
   {
     const prov='Refrescos Prueba';
@@ -7609,20 +7664,20 @@ function demoGenerar(){
       P('7501055354900','Refresco original vidrio Coca Cola 235ml (12-pack)',24,'2442'), P('7509990000189','Huevo blanco Prueba caja 18pz',4,'HU18'),
       P('7501055300075','Refresco lata Coca Cola 355ml',24,'59'), P('7509990000622','Agua mineral Prueba 355ml (6-pack)',12,'AG06')];
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
-    const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', piezasSueltas:k?n*k:null });
+    const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', facturaImprime:k&&k>1?n*k:null });
     const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0))];
     // A second invoice (another order's) photographed with this one: 24 more cans on photo 2 (Cumbres, Qualtia 2026-11-24)
     rows.forEach(x=>x.photo=1); rows.push(Object.assign(invRow(6, ls[4], 24, pk(24,0)), { photo:2 }));
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-refrescos', rec:{ supplier:prov, printed_supplier:'REFRESCOS PRUEBA SA DE CV', reference:'R-'+int(10000,99999)+' / R-'+int(10000,99999), totals_ok:true, warnings:[], rows } });
     const items=[it({ code:ls[0].codigo, producto:ls[0].producto },{ llego:3, tipo:'ok', nota:'3 paquetes (36 latas)' }),
       it({ code:ls[1].codigo, producto:ls[1].producto },{ llego:61, tipo:'ok', nota:'61 paquetes' }),
-      it({ code:ls[2].codigo, producto:ls[2].producto },{ llego:1, tipo:'menos', nota:'Llegó 1 paquete (12 botellas): escríbelo en Piezas' }),
+      it({ code:ls[2].codigo, producto:ls[2].producto },{ llego:1, tipo:'menos', nota:'Llegó 1 paquete' }),
       it({ code:ls[3].codigo, producto:ls[3].producto },{ llego:4, tipo:'ok' }), it({ code:ls[4].codigo, producto:ls[4].producto },{ llego:24, tipo:'ok' }),
-      it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes (12 botellas)' })];
-    const espera=[`${ls[0].producto}: OC 36, la factura cobra 3 paquetes → Factura 3 paquetes (= 36 piezas), sin pregunta; Completo → la factura no cobra nada de más`,
-      `${ls[1].producto}: 61 paquetes (= 244 piezas), sin pregunta`,
-      `${ls[2].producto}: 2 paquetes por la factura → Faltante en Piezas: 18 se rechaza (no son paquetes completos), 12 = 1 paquete → la factura cobra 1 paquete que no llegó`,
-      `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes (12 piezas)» | «12 paquetes (72 piezas)» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
+      it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes' })];
+    const espera=[`${ls[0].producto}: OC 36, la factura cobra 3 paquetes → Factura 3 paquetes (la factura imprime 36), sin pregunta; Completo → la factura no cobra nada de más`,
+      `${ls[1].producto}: 61 paquetes, sin pregunta (nunca «= piezas»)`,
+      `${ls[2].producto}: 2 paquetes por la factura → Faltante: 1 paquete (solo se escribe en paquetes) → la factura cobra 1 paquete que no llegó`,
+      `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
@@ -7803,7 +7858,20 @@ async function demoIr(b){
     const fs=facFacturas(v.rec);
     if(fs) return { photos:fs.grupos.map(g=>({ page:g.foto, url:demoFacturaUrl({ read_id:v.read_id+'-'+g.foto, rec:Object.assign({}, v.rec, { reference:g.folio||v.rec.reference, rows:facFilasDe(v.rec,[g.foto]) }) }) })) };
     return { photos:[{ page:1, url:demoFacturaUrl(v) }] }; }
+  if(b.action==='fotosProblemas') return demoFotos();
   return { error:'acción desconocida' };
+}
+// Admin → Fotos con problemas in Modo prueba: fixed synthetic answer (shape of Invoice Reader's fotosProblemas)
+function demoFotos(){
+  const t=serverNow().getTime(), at=h=>new Date(t-h*3600e3).toISOString(), z={ sinTotal:0, chueca:0, noCuadra:0, noLeida:0 };
+  const g=(hub, who, reads, withProblems, c)=>({ hub, who, reads, withProblems, counts:Object.assign({}, z, c) });
+  const i=(h, hub, who, supplier, reference, problems)=>({ at:at(h), hub, who, supplier, reference, problems });
+  return { generado:at(0), since:at(24*30), days:30, labels:Object.assign({}, FP_LABELS),
+    groups:[g('mh-contry','Aux Recibo Contry',14,4,{ sinTotal:2, chueca:1, noLeida:1 }), g('mh-cumbres','Líder Día Cumbres',9,2,{ noCuadra:2 }),
+      g('mh-contry','Líder Tarde Contry',6,1,{ chueca:1 }), g('ch-guadalupe','Aux Recibo Guadalupe',11,0,{})],
+    issues:[i(2,'mh-contry','Aux Recibo Contry','Lácteos Prueba','LP-0778',['sinTotal','chueca']), i(5,'mh-cumbres','Líder Día Cumbres','Abarrotes Prueba','A-11021',['noCuadra']),
+      i(30,'mh-contry','Líder Tarde Contry','Refrescos Prueba','R-40210',['chueca']), i(54,'mh-contry','Aux Recibo Contry','Bimbo','B-55120',['noLeida']),
+      i(80,'mh-cumbres','Líder Día Cumbres','Lácteos Prueba','LP-0791',['noCuadra']), i(120,'mh-contry','Aux Recibo Contry','Mission Foods','MF-10022',['sinTotal'])] };
 }
 // A printed-looking invoice, for «Foto de factura» and «Ver foto cargada»
 const _demoFacImg=new Map();

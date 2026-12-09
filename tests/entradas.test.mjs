@@ -58,10 +58,16 @@ test('Kg within CH tolerance is equal; beyond it is red', () => {
   assert.equal(entComparar(rec, data({ C1: { l: [['1', 'Pollo', 2.4, 'Kg']] } })).estado, 'rojo');
 });
 
-test('pack line ordered in piezas compares recibido × pack_n; ordered in paquetes compares as is', () => {
-  const pz = L('1', 'Leche (4 Pack)', 3, { pack_n: 4, pedido_en: 'piezas' }), pq = L('2', 'Light (4 Pack)', 61, { pack_n: 4, pedido_en: 'paquetes' });
-  assert.equal(entRecibidoOC(pz), 12); assert.equal(entRecibidoOC(pq), 61);
-  assert.equal(entComparar({ num_oc: ['C1'], lineas_todas: [pz, pq] }, data({ C1: { l: [['1', 'x', 12, 'Pz'], ['2', 'y', 61, 'Pz']] } })).estado, 'verde');
+test('one pack = one piece: recibido is compared as is, whatever unit the OC used (Sigma, Cumbres 2026-12-05)', () => {
+  // Flan horneado (2 Pack): OC 18 written in piezas, invoice 5, receptor 5, Retool entrada 5 → verde (was «10 vs 5»)
+  const flan = L('7501000000001', 'Flan horneado Yoplait (2 Pack)', 5, { pack_n: 2, pedido_en: 'piezas', pedido: 9, pedido_oc: 18 });
+  const pq = L('2', 'Light (4 Pack)', 61, { pack_n: 4, pedido_en: 'paquetes' });
+  assert.equal(entRecibidoOC(flan), 5); assert.equal(entRecibidoOC(pq), 61);
+  assert.equal(entComparar({ num_oc: ['C1'], lineas_todas: [flan, pq] }, data({ C1: { l: [['7501000000001', 'x', 5, 'Pz'], ['2', 'y', 61, 'Pz']] } })).estado, 'verde');
+  // 9 paquetes received, Retool entered 18 (loose pieces) → a real error, red
+  const nueve = L('3', 'Yogur (2 Pack)', 9, { pack_n: 2, pedido_en: 'piezas' });
+  const r = entComparar({ num_oc: ['C1'], lineas_todas: [nueve] }, data({ C1: { l: [['3', 'Yogur (2 Pack)', 18, 'Pz']] } }));
+  assert.equal(r.estado, 'rojo'); assert.equal(r.difs[0].recibido, 9); assert.equal(r.difs[0].entrada, 18); assert.equal(r.difs[0].dir, 'sin_recibir');
 });
 
 test('no solicitado is ignored; repeated code in Resumen is summed', () => {

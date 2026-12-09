@@ -268,27 +268,35 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   no llegaron»)** — Retool counts the Masterview item; the pack size is only in its name. `packOf` (FACTURA-PURE, a copy of
   Invoice Reader's lean/match.ts: keep the regexes identical): `pack` = «(12-pack)», «4 Pack» → `packN` = N; `contenido`
   («caja 18pz», «6pz», «8 sobres») and Kg → 0, shown as before. On a pack line (modo botones) every quantity is paquetes:
-  `pkTxt`/`pkH`/`pkPlano` («3 paquetes» + muted `.pk-nota` «= 36 piezas», `--c-muted`). `packPedido(esperado, N, en)`: not a
+  `pkTxt`/`pkH`/`pkPlano` («3 paquetes»; the «= 36 piezas» note is gone, see «Un paquete = una pieza» below). `packPedido(esperado, N, en)`: not a
   multiple of N → paquetes (Alpura 61 on a 4-pack). A multiple is settled without asking about the order (the receptor
   didn't place it, Jose): first the invoice compared at the start, only when its rows say paquetes (`pack_retool`; `pdPackFactura` → `packEnDe`: billed paquetes nearer oc/N
   → piezas, nearer oc → paquetes; Arca billed 3 on 36 → piezas), else the line shows «¿Qué llegó?» instead of the buttons:
-  «3 paquetes (36 piezas)» | «36 paquetes (432 piezas)» (= Completo, `pdBLlego`) | «Otra cantidad» (count with the switch →
+  «3 paquetes» | «36 paquetes» (= Completo, `pdBLlego`) | «Otra cantidad» (count →
   `packEnDe` → Completo / Faltante / Excedente) | «Rechazo» (`pdBRechQ`, `S.pdPackRech`: the same question counting
   what is rejected, then the rechazo form; a count is stored as `llegaron` and `pdBRows` rejects out of min(llegaron, P)) |
   «No llegó» in Resumen. The decision rides on the marca: `pedido` stays the
   OC's number (validity), `pack_n`, `pedido_en` ('piezas'|'paquetes'), `pedido_ret`, `pack_pregunta` (the number was
   ambiguous), `pack_fuente` ('factura'|'llego'|'conteo'|'supuesto'), `pack_dudoso` (not an exact match). `pdPackInfo(l)` → P
   in paquetes (used by `pdBRows`, `pdObjOf`/`pdObjDe`); a line nobody settles (autoNofac) borrows this reception's other
-  answer, else piezas (`pdPackHeredado`, `pack_dudoso`). Faltante/Rechazo forms: switch Paquetes (default) | Piezas (`S.pdForm.pz`); piezas must
-  be whole paquetes (`packDePiezas`), stored converted + `capturado_pz`. `lineas_todas` adds pack_n, pedido_en, pedido_oc
+  answer, else piezas (`pdPackHeredado`, `pack_dudoso`). Faltante/Rechazo forms: paquetes only (the Piezas switch is gone; older marcas may carry
+  `capturado_pz`). `lineas_todas` adds pack_n, pedido_en, pedido_oc
   (OC number when written in piezas), pack_pregunta, pack_fuente → Admin → Proveedores can list «orden en piezas para producto en paquete».
   Report: Und «Paquete», columns «Paquete de», «Pedido en OC» (read by `openRecepcion`, `pvLinesFromCsv`). Invoice: Invoice
-  Reader's rows carry `packKind/packSize/retoolUnit/piezasSueltas` and `piezas` in Retool units; `facComparar` adds
-  `pack_n`/`piezas_sueltas` per line and marks a newer-shape row without `retoolUnit:'paquete'` on a pack line «por revisar»
+  Reader's rows carry `packKind/packSize/retoolUnit/facturaImprime` and `piezas` in Retool units; `facComparar` adds
+  `pack_n`/`factura_imprime` per line and marks a newer-shape row without `retoolUnit:'paquete'` on a pack line «por revisar»
   (old-shape rows compare as before). The start's comparison uses the OC number; `facObjetivo`/`facCierre` redo it with
   the paquetes Pedido. The blind count flow (receptions before 2026-11-14) is unchanged. After-close correction of a line
   nobody settled (off the invoice): the corrected count decides paquetes vs piezas (`rvCorrGuardar`; Contry Alpura, 2026-11-24). Tests: `node tests/pack.test.mjs`
   (San Nicolás replay from gitignored `fixtures/arca-2026-11-20-*.json`); Modo prueba «Refrescos Prueba».
+
+- **Un paquete = una pieza (2026-12-08, Jose; Sigma at Cumbres 2026-12-05: Flan Yoplait 2-pack, 5 received and entered as 5,
+  flagged «10 vs 5» by the entradas check)** — every number recorded, shown or compared is in Retool units: a pack is one piece.
+  Never pack × N: `pkNota` is empty, `pkH`/`pkPlano` = `pkTxt`, «¿Cuántos paquetes llegaron?» offers «3 paquetes» | «36
+  paquetes», no Piezas switch, `entRecibidoOC` doesn't multiply (a Retool entrada of 18 for 9 paquetes still flags). Invoice
+  Reader contract 1 dropped `piezasSueltas` (ignored in old reads); `facturaImprime` (number printed when it isn't the Retool
+  count) → line `factura_imprime` → `facQ` «3 paquetes (la factura imprime 36)». Not touched: the «¿Paquete o pieza?» question
+  and the invoice «n cajas de c» dudas on non-pack lines (there the piece IS the Retool unit; they convert cases into it).
 
 - **Bimbo / Marinela (2026-11-24, Jose)** — compras writes both under «Bimbo», each with its own OC and invoice, so they are
   received apart. `PD_SEPARAR` + `pdSepararOrdenes` (in `pdFetch`): an OC ≥80 % Marinela products becomes supplier «Marinela»
@@ -458,7 +466,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `entComparar(cerrarDetalle, data)` in `/* ENTRADAS-PURE */` (`node tests/entradas.test.mjs`; fixture
   `fixtures/entradas-2026-11-24.json` = real closes + a «Resumen» rebuilt from the plan's dry run: 4 green, 3 red): Num Oc
   = `num_oc`, line by barcode (`entCodigo`, leading zeros off) else exact name; against **Recibido** in the OC's unit
-  (`entRecibidoOC`: pack ordered in piezas → × pack_n); Kg CH tolerance; no solicitado ignored. Estados verde / rojo
+  (`entRecibidoOC` = Recibido as is: Retool units, never × pack_n); Kg CH tolerance; no solicitado ignored. Estados verde / rojo
   (`difs` dir `sin_entrada` app > Retool, `sin_recibir` Retool > app, incl. Retool lines we don't have) / amarillo (an OC
   not in Resumen; with 2 OCs a line not found isn't flagged while one is missing) / sin_oc (`{prov}|{fecha}` keys) /
   sin_detalle. Calendar bars: `.pd.ok` teal, `.pd.mal` danger, `.pd.esp` `--c-pend` yellow (the one added hue, because the
@@ -499,6 +507,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «Descargar CSV para Retool» (SKU Calii, SKU Proveedor, no BOM) = every row with a SKU, same warning (one SKU with 2+ claves). Modo
   prueba: a planted «Sin coincidencia» CSV (`DEMO.st.spvPlantado`): *796 + 796 merged, sugerencia, sin producto, two claves on
   one SKU, sin clave.
+
+## Admin → Fotos con problemas (2026-12-08, Jose)
+- Invoice Reader's recepción endpoint, `irPost({action:'fotosProblemas'})` (read-only, ~2 s), loaded each time the tab opens,
+  never polled (`admFotos`, `ADM.fp`/`ADM.fpHub`). Table per hub × person (lecturas, con problemas, one column per label) +
+  list of uploads (fecha, hub, persona, proveedor, folio, problema), hub buttons filter both. `fpVista` in `/* FOTOS-PURE */`
+  (`node tests/fotos.test.mjs`). Any error or wrong shape → «Todavía no disponible». Localhost: gitignored
+  `fixtures/fotos_problemas.json`, else unavailable; Modo prueba: `demoFotos`.
 
 ## Modo prueba (2026-11-18)
 - `?demo={semilla}` runs the whole app unchanged on fake data; Admin → **Modo prueba** opens it in a new tab (no PIN
