@@ -553,6 +553,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   **active envío = newest `.json` in the folder**. "Empezar sin archivo" writes a placeholder JSON
   (`sinArchivo:true`, no lines, catalog copied from the previous file); the real upload reuses its session and
   opens "Revisar ahora" (`revisarItems()`: scans with `detalle.esperado===null`).
+- **Varios archivos, un envío (2026-12-09, Jose: CH sometimes gives salida to one assembly on 2+ days, so one export misses
+  products).** Subir envío takes several CSVs (`multiple`, then «Agregar otro archivo del mismo envío»; «Quitar» per file; the
+  same text twice is skipped). `parseEnvio([{text,name}])` reads each file with its own columns and sums a product with salida
+  in 2+ files (warning `cruzados`, ack «Sí, son salidas distintas: sumarlas»); a product at 0 in one file and sent in another
+  is not in `catalogo`. Raw files: `{base}.csv` (= `csvPath`, as before), `{base}__2.csv`…; envío JSON adds `csvPaths`,
+  `archivos`, `sourceFile` = names joined « + »; `abrir`/`reemplazo` detalle `csvs`, `archivos`. Borrar (Inicio, Calendario)
+  deletes every `csvPaths`. Modo prueba: Archivos → «Cargar en 2 archivos (salida en 2 días)» (`demoEnvioPartido`).
 - Upload warning `sin_salida` (2026-11-24, San Nicolás): units in «Envío (nro. de unidades)» but «Envío (peso neto o piezas por
   unidad)» and «Envío (kg o pz)» blank = Retool never computed the salida. Lists the products (no quantities, blind count) and
   copies a message for CH (`copiarSinSalida`). Message only: the line stays out of the envío, nothing is filled in. «Continuar

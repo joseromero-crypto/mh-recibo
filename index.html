@@ -520,8 +520,8 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
   <div class="topbar"><button class="back" onclick="goInicio()">← Inicio</button><div class="topbar-title" id="subir-title"></div></div>
   <div class="wrap">
     <h2>Subir envío</h2>
-    <p class="muted">Descarga del sistema la exportación de <b>Envío</b> de este hub y área (archivo CSV) y elígela aquí.</p>
-    <label class="btn btn-primary btn-block" style="margin-top:14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> Elegir archivo CSV<input type="file" id="envio-file" accept=".csv,text/csv" onchange="onEnvioFile(this)" hidden></label>
+    <p class="muted">Descarga del sistema la exportación de <b>Envío</b> de este hub y área (archivo CSV) y elígela aquí. Si CH dio salida al mismo envío en varios días, elige un archivo por día: se juntan en un solo envío.</p>
+    <label class="btn btn-primary btn-block" id="envio-file-btn" style="margin-top:14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> <span id="envio-file-lbl">Elegir archivo CSV</span><input type="file" id="envio-file" accept=".csv,text/csv" multiple onchange="onEnvioFile(this)" hidden></label>
     <div id="subir-result"></div>
   </div>
 </div>
@@ -1420,7 +1420,7 @@ async function borrarEnvio(){
   if(v!=='del') return;
   const typed=(document.getElementById('del-confirm')||{}).value||'';
   if(typed.trim().toLowerCase()!=='borrar'){ toast('No se borró: escribe «borrar» para confirmar', 3500); return; }
-  const paths=[d._path||a.path].concat(d.csvPath?[d.csvPath]:[]);
+  const paths=[d._path||a.path].concat(d.csvPaths||(d.csvPath?[d.csvPath]:[]));
   try{
     await pgInsert('rec_events', [{ session_id:d.session_id, hub:INI.hub, area:INI.area, fecha:d.session_fecha||d.fecha, tipo:'admin',
       detalle:{ uid:newUid(), accion:'borrar', envio:paths[0], csv:d.csvPath||null, archivo:d.sourceFile||'', escaneos:scans },
@@ -2158,7 +2158,7 @@ function pdRecibirBannerHtml(){
 /* ════════════════════════════════════════════════════════════════════════════════════
    SUBIR ENVÍO (§5.2, §6.2)
    ════════════════════════════════════════════════════════════════════════════════════ */
-let SUBIR=null; // { file, parsed, acks:Set, busy, error }
+let SUBIR=null; // { files:[{file, text}], parsed, acks:Set, busy, error } — several CSVs = one envío (CH gave salida on 2+ days)
 let PENDING_UPLOAD=null; // the file chosen before "Primero cerrar la recepción actual" (§6.7)
 function resumePendingUpload(){
   if(!PENDING_UPLOAD) return;
@@ -2171,18 +2171,42 @@ function openSubir(){
   document.getElementById('subir-title').textContent=`${hubName(INI.hub)} · ${areaName(INI.area)}`;
   document.getElementById('subir-result').innerHTML='';
   document.getElementById('envio-file').value='';
+  subirBtnLabel();
   showScreen('screen-subir');
 }
+function subirBtnLabel(){
+  const n=SUBIR&&SUBIR.files?SUBIR.files.length:0, b=document.getElementById('envio-file-btn');
+  document.getElementById('envio-file-lbl').textContent=n?'Agregar otro archivo del mismo envío':'Elegir archivo CSV';
+  b.classList.toggle('btn-primary', !n); b.classList.toggle('btn-secondary', !!n);
+}
+// Files are added to the ones already chosen (one picker per day's export, or several at once). Same file twice is skipped.
 async function onEnvioFile(input){
-  const file=input.files && input.files[0]; if(!file) return;
-  let text; try{ text=await file.text(); }catch(e){ text=''; }
-  SUBIR={ file, parsed:parseEnvio(text), acks:new Set(), busy:false, error:null };
-  renderSubir();
+  const picked=[...(input.files||[])]; input.value=''; if(!picked.length) return;
+  const files=(SUBIR&&SUBIR.files)?SUBIR.files.slice():[];
+  let rep=0;
+  for(const file of picked){
+    let text; try{ text=await file.text(); }catch(e){ text=''; }
+    if(files.some(f=>f.text===text)){ rep++; continue; }
+    files.push({ file, text });
+  }
+  if(rep) toast(rep===1?'Ese archivo ya estaba agregado':`${rep} archivos ya estaban agregados`, 3500);
+  subirSet(files);
+}
+function subirQuitar(i){ const files=SUBIR.files.slice(); files.splice(i,1); subirSet(files); }
+function subirSet(files){
+  SUBIR=files.length ? { files, parsed:parseEnvio(files.map(f=>({ text:f.text, name:f.file.name }))), acks:new Set(), busy:false, error:null } : null;
+  subirBtnLabel(); renderSubir();
 }
 // §5.2 — verified on both fixtures (Abarrotes 105 lines / Carnes 132 lines, 26 Kg)
-function parseEnvio(text){
-  const out={ errors:[], warnings:[], lines:[], catalogo:[], sinSalida:[], stats:null, newestEnvio:null };
-  const p=Papa.parse(stripBOM(String(text||'')), { header:true, dynamicTyping:false, skipEmptyLines:true });
+// Several files (CH gave salida to one envío on 2+ days): each is read with its own columns, and a product with envío in 2+
+// files is summed (different salidas). `files` = text, or [{text, name}].
+function parseEnvio(files){
+  if(!Array.isArray(files)) files=[{ text:files, name:'' }];
+  const out={ errors:[], warnings:[], lines:[], catalogo:[], sinSalida:[], stats:null, newestEnvio:null, porArchivo:[] };
+  const bySku=new Map(), enArchivos=new Map(); let badNums=0, dupes=0, renglones=0, rowBase=0, hayReqConf=false;
+  const multi=files.length>1;
+  for(const [fi, F] of files.entries()){
+  const p=Papa.parse(stripBOM(String(F.text||'')), { header:true, dynamicTyping:false, skipEmptyLines:true });
   const fields=(p.meta && p.meta.fields)||[];
   const col=name=>fields.find(f=>normHeader(stripBOM(f))===normHeader(name));
   const C={ producto:col('Producto'), barcode:col('Código de barras'), kgpz:col('Kg/Pz'), envio:col('Envío (kg o pz)'),
@@ -2191,11 +2215,12 @@ function parseEnvio(text){
             unid:col('Envío (nro. de unidades)'), peso:col('Envío (peso neto o piezas por unidad)') };
   const missing=[['Producto',C.producto],['Código de barras',C.barcode],['Kg/Pz',C.kgpz],['Envío (kg o pz)',C.envio]].filter(x=>!x[1]).map(x=>x[0]);
   if(missing.length){
-    out.errors.push(`Al archivo le falta${missing.length>1?'n las columnas':' la columna'} ${missing.map(m=>`«${m}»`).join(', ')}. ¿Es la exportación de Envío del sistema?`);
-    return out;
+    out.errors.push(`${multi?`«${F.name}»: al`:'Al'} archivo le falta${missing.length>1?'n las columnas':' la columna'} ${missing.map(m=>`«${m}»`).join(', ')}. ¿Es la exportación de Envío del sistema?`);
+    continue;
   }
-  const bySku=new Map(); let badNums=0, dupes=0;
-  (p.data||[]).forEach((r, rowIndex)=>{
+  let enEste=0; if(C.reqConf) hayReqConf=true;
+  (p.data||[]).forEach((r, i)=>{
+    const rowIndex=rowBase+i;
     const producto=String(r[C.producto]||'').trim(); if(!producto) return;
     const barcode=cleanBC(r[C.barcode]).replace(/\s+/g,'');
     const kgpz=normKgPz(r[C.kgpz]);
@@ -2206,8 +2231,14 @@ function parseEnvio(text){
     // Units captured without peso neto: Retool leaves the salida blank, so the line looks not sent. Advisory only, never counted.
     if(C.unid && C.peso && !(esperado>0) && parseNum(r[C.unid])>0 && !String(r[C.peso]||'').trim()) out.sinSalida.push(producto);
     if(!(esperado>0)){ out.catalogo.push([producto, barcode, kgpz, vida_dias]); return; }
-    if(bySku.has(sku_key)){ // same product on two lines — counted together (never seen in real files)
-      const l=bySku.get(sku_key); l.esperado=round2(l.esperado+esperado); dupes++; return;
+    enEste++;
+    const fs=enArchivos.get(sku_key)||new Set(); fs.add(fi); enArchivos.set(sku_key, fs);
+    if(bySku.has(sku_key)){ // same product on two lines (or in two files) — counted together
+      const l=bySku.get(sku_key); l.esperado=round2(l.esperado+esperado);
+      // newest salida wins the «Actualización envío» shown in reports
+      const t=Date.parse(String(C.act?r[C.act]||'':'').trim());
+      if(!isNaN(t) && !(Date.parse(l.actualizacion_envio)>=t)){ l.actualizacion_envio=String(r[C.act]).trim(); if(C.por) l.envio_registrado_por=String(r[C.por]||'').trim(); }
+      if(fs.size===1) dupes++; return;
     }
     const line={ rowIndex, producto, barcode, sku_key, kgpz, esperado:round2(esperado), vida_dias,
       temp:String(C.temp?r[C.temp]||'':'').trim(), categoria:String(C.categoria?r[C.categoria]||'':'').trim(),
@@ -2215,13 +2246,22 @@ function parseEnvio(text){
       _reqConf:C.reqConf?String(r[C.reqConf]||'').trim().toLowerCase():'' };
     bySku.set(sku_key, line); out.lines.push(line);
   });
+  rowBase+=(p.data||[]).length; renglones+=(p.data||[]).length;
+  out.porArchivo.push({ name:F.name, lineas:enEste });
+  if(multi && !enEste) out.errors.push(`«${F.name}» no trae ningún producto con «Envío (kg o pz)» mayor a 0. Quítalo o elige el archivo correcto.`);
+  }
+  if(out.errors.length) return out;
+  // a product sent in one file and listed with 0 in another is in the envío, not the catalog
+  const vistos=new Set(bySku.keys());
+  out.catalogo=out.catalogo.filter(c=>{ const k=skuKeyOf(c[1], c[0]); if(vistos.has(k)) return false; vistos.add(k); return true; });
+  out.sinSalida=[...new Set(out.sinSalida)].filter(n=>!out.lines.some(l=>l.producto===n));
   if(!out.lines.length){
     out.errors.push('El archivo no trae ningún producto con «Envío (kg o pz)» mayor a 0. '+(out.sinSalida.length?`${out.sinSalida.length} producto(s) tienen unidades pero les falta «Peso neto o piezas por unidad»: avisa a CH para que lo llene y descarga el archivo otra vez.`:'¿Es el envío de este hub?'));
     return out;
   }
   if(badNums) out.errors.push(`${badNums} renglón(es) tienen un número de envío que no se puede leer. Descarga el archivo otra vez.`);
   // Requiere confirmar flips to FALSE once the reception is registered in the system — a hint, never a filter.
-  if(C.reqConf && out.lines.every(l=>l._reqConf==='false'))
+  if(hayReqConf && out.lines.every(l=>l._reqConf==='false'))
     out.warnings.push({ id:'confirmado', html:'<b>Este envío parece ya confirmado en el sistema.</b> ¿Es el archivo correcto?' });
   let newest=null;
   for(const l of out.lines){ const t=Date.parse(l.actualizacion_envio); if(!isNaN(t) && (newest===null || t>newest)) newest=t; }
@@ -2236,9 +2276,12 @@ function parseEnvio(text){
       <ul style="margin:8px 0 8px 18px">${out.sinSalida.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}</ul>Avisa a CH para que lo llene y descarga el archivo otra vez.
       <button class="btn btn-secondary btn-block" style="background:var(--c-white)" onclick="copiarSinSalida()">Copiar mensaje para CH</button>` }); }
   if(dupes) out.warnings.push({ id:'dupes', html:`${dupes} producto(s) aparecen en más de un renglón; se van a recibir juntos.` });
+  const cruzados=[...enArchivos.values()].filter(s=>s.size>1).length;
+  if(cruzados) out.warnings.push({ id:'cruzados', btn:'Sí, son salidas distintas: sumarlas',
+    html:`<b>${cruzados} producto${cruzados>1?'s vienen':' viene'} en más de un archivo.</b> Se suman como salidas de días distintos. Si es el mismo archivo descargado dos veces, quita uno.` });
   out.lines.forEach(l=>delete l._reqConf);
   out.stats={ lineas:out.lines.length, kg:out.lines.filter(l=>l.kgpz==='Kg').length,
-              sinCodigo:out.lines.filter(l=>!l.barcode).length, catalogo:out.catalogo.length, renglones:(p.data||[]).length };
+              sinCodigo:out.lines.filter(l=>!l.barcode).length, catalogo:out.catalogo.length, renglones, archivos:files.length };
   return out;
 }
 async function copiarSinSalida(){
@@ -2251,7 +2294,10 @@ async function copiarSinSalida(){
 function renderSubir(){
   const el=document.getElementById('subir-result'); if(!SUBIR){ el.innerHTML=''; return; }
   const P=SUBIR.parsed;
-  let h=`<div class="info-card" style="margin-top:14px"><b>${escapeHtml(SUBIR.file.name)}</b></div>`;
+  const PA=P.porArchivo||[], multi=SUBIR.files.length>1;
+  let h=`<div class="info-card" style="margin-top:14px">${multi?`<div style="font-weight:700;margin-bottom:6px">${SUBIR.files.length} archivos · se reciben como un solo envío</div>`:''}`
+    +SUBIR.files.map((f,i)=>`<div style="display:flex;align-items:center;gap:8px;${i?'margin-top:6px':''}"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>${escapeHtml(f.file.name)}</b>${multi&&PA[i]?`<div class="muted" style="font-size:13px">${PA[i].lineas} producto${PA[i].lineas===1?'':'s'} con salida</div>`:''}</div>`
+      +`<button class="link-btn" style="color:var(--c-danger);flex:none" onclick="subirQuitar(${i})" ${SUBIR.busy?'disabled':''}>Quitar</button></div>`).join('')+`</div>`;
   if(P.errors.length){ el.innerHTML=h+P.errors.map(e=>`<div class="err-box">${escapeHtml(e)}</div>`).join(''); return; }
   const s=P.stats, reg=P.newestEnvio?new Date(P.newestEnvio):null;
   // Line counts only — the blind count never shows quantities (§2.3)
@@ -2301,16 +2347,19 @@ async function doUpload(){
   const session_id = reuse ? prev.data.session_id : `${slug}__${area}__${fecha}__${epochMs}`;
   const session_fecha = reuse ? prev.data.session_fecha : fecha;
   const base=`envios/${slug}/${area}/${fecha}__${epochMs}`;
+  // raw files verbatim: the first at {base}.csv (csvPath, as always), the rest at {base}__2.csv, __3.csv… (csvPaths = all)
+  const csvPaths=SUBIR.files.map((f,i)=>base+(i?`__${i+1}`:'')+'.csv'), names=SUBIR.files.map(f=>f.file.name);
   const data={ v:1, hub:slug, area, fecha, epochMs, uploadedAt:now.toISOString(), receptor:INI.receptor,
-    sourceFile:SUBIR.file.name, csvPath:base+'.csv', session_id, session_fecha,
+    sourceFile:names.join(' + '), csvPath:csvPaths[0], csvPaths:csvPaths.length>1?csvPaths:undefined,
+    archivos:names.length>1?names:undefined, session_id, session_fecha,
     stats:P.stats, newestEnvio:P.newestEnvio, lines:P.lines, catalogo:P.catalogo };
-  await sbUpload(base+'.csv', SUBIR.file, 'text/csv; charset=utf-8'); // raw, verbatim
+  for(const [i, f] of SUBIR.files.entries()) await sbUpload(csvPaths[i], f.file, 'text/csv; charset=utf-8');
   await sbUpload(base+'.json', JSON.stringify(data), 'application/json'); // written last: its presence makes it active
   data._path=base+'.json';
-  const fileName=SUBIR.file.name; SUBIR=null;
+  const fileName=data.sourceFile; SUBIR=null;
   const wasSinArchivo=reuse && prev.data.sinArchivo;
   openRecibir(data, { revisar:wasSinArchivo });
-  recordEvent(makeEvent(reuse?'reemplazo':'abrir', { detalle:{ envio:base+'.json', csv:base+'.csv', archivo:fileName,
+  recordEvent(makeEvent(reuse?'reemplazo':'abrir', { detalle:{ envio:base+'.json', csv:csvPaths[0], csvs:data.csvPaths, archivo:fileName, archivos:data.archivos,
     lineas:P.stats.lineas, anterior:reuse?prev.path:undefined, tras_sin_archivo:wasSinArchivo||undefined } }));
   toast(wasSinArchivo?'✓ Archivo cargado — revisando lo escaneado':reuse?'✓ Archivo reemplazado — lo escaneado se conserva':'✓ Envío cargado. Empieza a escanear.');
 }
@@ -6814,7 +6863,7 @@ async function admCalBorrar(i){
   if(v!=='del') return;
   const typed=(document.getElementById('del-confirm')||{}).value||'';
   if(typed.trim().toLowerCase()!=='borrar'){ toast('No se borró: escribe «borrar» para confirmar', 3500); return; }
-  const paths=d ? [r.envio].concat(d.csvPath?[d.csvPath]:[]) : [];
+  const paths=d ? [r.envio].concat(d.csvPaths||(d.csvPath?[d.csvPath]:[])) : [];
   try{
     await adminEvent({ session_id:r.session_id, hub:r.hub, area:r.area, fecha:r.fecha },
       { accion:'borrar', envio:r.envio||null, csv:(d&&d.csvPath)||null, archivo:(d&&d.sourceFile)||'', escaneos:scans, desde:'calendario' });
@@ -8014,7 +8063,9 @@ function demoRender(){
   } else if(DUI.tab==='archivos'){
     for(const k of ['ab','ca']){ const e=E[k];
       h+=`<div class="demo-sec">${escapeHtml(e.titulo)} · archivo de envío</div><div class="muted" style="font-size:13px">${escapeHtml(e.archivo)} · ${e.items.filter(x=>x.tipo!=='no_envio'&&x.tipo!=='desconocido').length} productos</div>
-        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-primary" style="flex:1" onclick="demoCargarEnvio('${k}')">Cargar en la app</button><button class="btn btn-secondary" style="flex:1" onclick="demoBajarEnvio('${k}')">Descargar CSV</button></div>`; }
+        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-primary" style="flex:1" onclick="demoCargarEnvio('${k}')">Cargar en la app</button><button class="btn btn-secondary" style="flex:1" onclick="demoBajarEnvio('${k}')">Descargar CSV</button></div>
+        <button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="demoCargarEnvioPartido('${k}')">Cargar en 2 archivos (salida en 2 días)</button>
+        <div class="muted" style="font-size:13px;margin-top:4px">Mismo envío partido en dos archivos; el primer producto viene en los dos y se suma. Debe quedar igual que con un archivo.</div>`; }
     for(const k of ['pa','pb','pc','px','py','mf']){ const e=E[k], v=DEMO.data.invoices.find(x=>x.area===pdArea(e.prov));
       h+=`<div class="demo-sec">${escapeHtml(e.titulo)} · factura ${escapeHtml(v.rec.reference)}</div>
         <img src="${demoFacturaUrl(v)}" alt="Factura de prueba" style="width:100%;max-width:360px;border:1px solid var(--c-line);border-radius:8px;display:block">
@@ -8044,6 +8095,28 @@ function demoCargarEnvio(k){
   const e=DEMO.data.ent[k], inp=document.getElementById('envio-file');
   if(!document.getElementById('screen-subir').classList.contains('active')){ toast(`Abre «Cargar envío» de ${e.titulo} (CH Guadalupe → hub → ${areaName(e.area)})`, 4000); return; }
   const dt=new DataTransfer(); dt.items.add(demoFile('﻿'+e.csv, e.archivo, 'text/csv')); inp.files=dt.files;
+  demoCerrar(); inp.dispatchEvent(new Event('change'));
+}
+// Planted case: the same envío exported on two days (CH gave salida twice). Products with salida alternate between the
+// files, the first one is split across both (must add up), and every file keeps the rest at 0 like Retool does.
+function demoEnvioPartido(k){
+  const e=DEMO.data.ent[k], p=Papa.parse(e.csv, { header:true, skipEmptyLines:true }), F=p.meta.fields;
+  const cE=F.find(f=>normHeader(f)===normHeader('Envío (kg o pz)')), cU=F.find(f=>normHeader(f)===normHeader('Envío (nro. de unidades)'));
+  const A=[], B=[]; let n=0, partido=false;
+  for(const r of p.data){
+    const q=parseNum(r[cE]); if(!(q>0)){ A.push(r); B.push(Object.assign({}, r)); continue; }
+    const a=Object.assign({}, r), b=Object.assign({}, r), cero=x=>{ x[cE]='0'; if(cU) x[cU]=''; };
+    if(!partido && q>=2 && Number.isInteger(q)){ partido=true; a[cE]=String(Math.floor(q/2)); b[cE]=String(q-Math.floor(q/2)); if(cU){ a[cU]=''; b[cU]=''; } }
+    else if(n++%2) cero(a); else cero(b);
+    A.push(a); B.push(b);
+  }
+  const nm=e.archivo.replace(/\.csv$/,'');
+  return [demoFile('\ufeff'+Papa.unparse({ fields:F, data:A }), nm+'_dia1.csv', 'text/csv'), demoFile('\ufeff'+Papa.unparse({ fields:F, data:B }), nm+'_dia2.csv', 'text/csv')];
+}
+function demoCargarEnvioPartido(k){
+  const e=DEMO.data.ent[k], inp=document.getElementById('envio-file');
+  if(!document.getElementById('screen-subir').classList.contains('active')){ toast(`Abre «Cargar envío» de ${e.titulo} (CH Guadalupe → hub → ${areaName(e.area)})`, 4000); return; }
+  const dt=new DataTransfer(); demoEnvioPartido(k).forEach(f=>dt.items.add(f)); inp.files=dt.files;
   demoCerrar(); inp.dispatchEvent(new Event('change'));
 }
 function demoBajarEnvio(k){ const e=DEMO.data.ent[k]; downloadText(e.archivo, e.csv); }
