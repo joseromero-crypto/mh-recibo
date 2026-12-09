@@ -5268,7 +5268,7 @@ async function rpConstanciaAbrir(ctx=RV){
   const Q=(r, v)=>!(v>0)?'—':r.pack?pkPlano(v,r):`${fmtQty(v,r.kgpz)} ${unitOf(r.kgpz)}`;
   const code=fdrCodigo(I), hoy=localDateStr(I.ts?new Date(I.ts):serverNow());
   const pend=filas.filter(f=>f.pend>0), rech=filas.filter(f=>f.rech>0);
-  const tr=f=>`<tr><td>${e(skuDe.get(rvSkuOf(f.r))||'')}</td><td>${e(f.r.producto)}</td><td class="bc">${e(f.r.barcode||'')}</td><td class="n">${e(Q(f.r,f.debia))}</td><td class="n"><b>${e(Q(f.r,f.rep))}</b></td><td class="n">${e(Q(f.r,f.rech))}</td><td>${e(f.mot)}</td><td class="n">${f.pend>0?`<b>${e(Q(f.r,f.pend))}</b>`:'Repuesto'}</td></tr>`;
+  const tr=f=>`<tr><td>${e(skuDe.get(rvSkuOf(f.r))||'')}</td><td>${e(f.r.producto)}</td><td class="bc">${e(f.r.barcode||'')}</td><td class="n">${e(Q(f.r,f.debia))}</td><td class="n"><b>${e(Q(f.r,f.rep))}</b></td><td class="n">${e(Q(f.r,f.rech))}</td><td>${e(f.mot)}</td><td class="n">${f.pend>0?`<b>${e(Q(f.r,f.pend))}</b>`:'—'}</td></tr>`;
   const ajenoTr=r=>`<tr><td></td><td>${e(r.producto)}</td><td class="bc">${e(r.barcode||'')}</td><td class="n">—</td><td class="n">—</td><td class="n"></td><td>No viene en el formato de devolución: se regresa</td><td class="n">—</td></tr>`;
   const ref=[rp.folio?`Factura: <b>${e(rp.folio)}</b>`:'Factura: '+u('', 120), I.num_oc&&I.num_oc.length?`Orden de compra: <b>${e(I.num_oc.join(', '))}</b>`:'',
     rp.fecha?`Entrega: <b>${e(fdrFecha(rp.fecha))}</b>`:'', `Reposición: <b>${e(fdrFecha(I.fecha||hoy))}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ');

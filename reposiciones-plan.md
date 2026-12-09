@@ -55,7 +55,7 @@ the old invoice).
 Every reposición close prints a «Constancia de reposición» instead of an FDR, whatever happened: same letterhead and `FDR…`
 code, the original folio, OC, delivery and reposición dates. One table per product: Se debía · Repuesto hoy · Rechazado otra
 vez + motivo (caducidad mínima for fecha corta, so the sheet is also the new FDR) · Sigue pendiente (Se debía − Repuesto, or
-«Repuesto»). Below it: «Sigue pendiente: n productos» or «Formato FDR… liquidado». Signature box + optional ID photo as in the
+«—»). Below it: «Sigue pendiente: n productos» or «Formato FDR… liquidado». Signature box + optional ID photo as in the
 FDR. The bar asks for two copies, both signed: the supplier keeps one, ours is stapled to the original FDR (never re-signed).
 Reprint: «Constancia de reposición» in the reposición's closed view, «Constancia» in the calendar bar.
 

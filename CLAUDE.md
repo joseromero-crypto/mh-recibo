@@ -369,7 +369,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Closed views: original → `#rp-box` «Reposición · n de m productos repuestos» + what's still owed (`rpBoxLoad`); reposición → its
   head card, no invoice box. **Constancia de reposición** (2026-12-08, Jose) replaces its FDR (`fdrAbrir` → `rpConstanciaAbrir`):
   opens after every reposición close, reprinted from «Constancia de reposición» (`fdrBtnHtml`) and the calendar «Constancia» (`calDocsBtns`,
-  `c_rp`); per product Se debía / Repuesto hoy / Rechazado otra vez + motivo / Sigue pendiente (`rpConstanciaFilas`, env − rec, no
+  `c_rp`); per product Se debía / Repuesto hoy / Rechazado otra vez + motivo / Sigue pendiente (`rpConstanciaFilas`, env − rec or «—», no
   network), then «Sigue pendiente: n» or «Formato FDR… liquidado»; two signed copies, ours stapled to the original FDR. Recepciones list tags «reposición». `entDe` skips them.
   Proveedores: reposiciones out of every KPI, «Repuesto después» line (`PV.rp`, `pvRepuesto`). Credit note / Retool: by hand on Slack for now.
 - Modo prueba: «Yogures Prueba» closed at CH Guadalupe 2 days ago (`DEMO.st.rpPlantado.code`), panel tab «Comercial» → Reposiciones.
