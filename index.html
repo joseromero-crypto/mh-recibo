@@ -463,6 +463,7 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
 .fdr-page p{margin:0 0 12px}
 .fdr-u{display:inline-block;min-width:180px;border-bottom:1px solid #111;font-weight:700;padding:0 4px}
 .fdr-ref{font-size:12px;color:#333}
+.rpc-tit{font-size:17px;font-weight:700;text-align:center;margin:0 0 14px;letter-spacing:.02em}.rpc-t{font-size:11px}.rpc-t th{word-break:normal;overflow-wrap:normal;hyphens:manual}.rpc-t td.bc{word-break:normal;white-space:nowrap;font-size:10.5px}.rpc-estado{margin-top:12px}
 .fdr-cb{margin:4px 0 10px;text-align:left}.fdr-cb svg{width:6.5cm!important;height:1.3cm!important;display:block}.fdr-cb-t{font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.08em;margin-top:2px}.fdr-cb-s{font-size:10px;color:#555}
 .fdr-t{width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:12px}
 .fdr-t th,.fdr-t td{border:1px solid #111;padding:5px 6px;vertical-align:top;text-align:left;word-break:break-word}
@@ -5205,11 +5206,12 @@ async function fdrPrep(abrir){
   else try{ const ev=await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.factura&select=detalle&order=id.desc&limit=1`); d=ev.length?ev[0].detalle:null; }catch(_){}
   if(RV!==R) return;
   R.fdrFac=d; fdrBtn();
-  if(abrir && fdrItems(R.rows).length) fdrAbrir();
+  if(abrir && (R.info.reposicion || fdrItems(R.rows).length)) fdrAbrir();
 }
 function fdrBtn(){ const el=document.getElementById('fdr-btn'); if(el && RV) el.innerHTML=fdrBtnHtml(); }
 // Supplier receptions only; off while the review loads or when the invoice charges nothing that goes back
 function fdrBtnHtml(){
+  if(RV.info && RV.info.reposicion) return `<button class="btn btn-secondary btn-block" style="margin-bottom:8px" onclick="fdrAbrir()">Constancia de reposición</button>`;
   const listo=RV.fdrFac!==undefined, n=listo?new Set(fdrItems(RV.rows).map(x=>rvSkuOf(x.r))).size:0;
   return `<button class="btn btn-secondary btn-block" style="margin-bottom:8px" ${n?'':'disabled'} onclick="fdrAbrir()">Formato de devolución${n?` · ${n} producto${n===1?'':'s'}`:listo?' · nada que devolver':''}</button>`;
 }
@@ -5217,6 +5219,7 @@ function fdrFecha(ymd){ const [y,m,d]=String(ymd).split('-').map(Number); return
 // ctx = { info, rows, csv, fdrFac }: the open reception (RV) or, from the calendar, one loaded by calDocs without opening it
 async function fdrAbrir(ctx=RV){
   if(!ctx || !ctx.pd) return;
+  if(ctx.info && ctx.info.reposicion) return rpConstanciaAbrir(ctx); // a reposición prints its constancia instead
   const I=ctx.info, items=fdrItems(ctx.rows, fdrFac(ctx)), sinFac=!fdrFac(ctx) && !I.reposicion; // a reposición compares no invoice
   if(!items.length){ toast('Nada que devolver en esta recepción'); return; }
   const skuDe=new Map();
@@ -5239,6 +5242,53 @@ async function fdrAbrir(ctx=RV){
       <p class="fdr-ref">${ref}</p>${fdrCodigoHtml(I)}
       <table class="fdr-t"><thead><tr><th style="width:11%">SKU Proveedor</th><th>Descripción del Producto</th><th style="width:16%">Código de barras</th><th style="width:10%">Cantidad</th><th style="width:15%">Motivo de rechazo</th><th style="width:17%">Observación</th></tr></thead>
         <tbody>${filas}</tbody></table>
+      <p>Departamento de Calidad y Recibo, Calii-Market MH/CH ${u(hubName(I.hub), 180)}</p>
+      <div class="fdr-firmas"><div><div class="fdr-linea"></div>Calii<br>(Nombre y firma)<div class="fdr-nombre">${e((I.receptores||[I.receptor]).filter(Boolean).join(', '))}</div></div>
+        <div><div class="fdr-linea"></div>Proveedor<br>(Nombre y firma)</div><div class="fdr-id" id="fdr-id"></div></div>
+    </div></div>`);
+  fdrIdPintar();
+}
+/* Constancia de reposición (2026-12-08, Jose): printed at every reposición close, whatever happened. One sheet with the FDR's
+   letterhead and code: per product what was owed, what arrived, what was rejected again (motivo + caducidad, so it is also the
+   new FDR) and what is still owed. Two copies: the supplier's proof, and ours stapled to the original FDR. Still owed after this
+   one = Se debía − Repuesto (this reposición's own rows; no network). */
+function rpConstanciaFilas(rows){
+  return rows.filter(r=>!r.pns).map(r=>{
+    const rech=r.rech||0, devuelto=r.excFlag?'todo lo de más':r.exc>0?r.exc:0;
+    const mot=[rech>0?(/corta/i.test(r.motivo)?'Fecha corta'+(r.cad?` (caducidad mínima aceptada: ${r.cad})`:''):/da[ñn]/i.test(r.motivo)?'Producto dañado':/^otro$/i.test(r.motivo||'')?'Otro':(r.motivo||'Calidad')):'',
+      devuelto?'Más de lo que se debía: se regresa':''].filter(Boolean).join('; ');
+    return { r, debia:r.env||0, rep:Math.min(r.rec||0, r.env||0), rech, mot, pend:round2(Math.max(0, (r.env||0)-(r.rec||0))) };
+  });
+}
+async function rpConstanciaAbrir(ctx=RV){
+  const I=ctx.info, rp=I.repone||{}, filas=rpConstanciaFilas(ctx.rows||[]), ajenos=(ctx.rows||[]).filter(r=>r.pns);
+  const skuDe=new Map();
+  if(I.envio) try{ const env=JSON.parse(await sbFetch(I.envio)); for(const l of env.lines||[]) if(l.sku_marca) skuDe.set(l.sku_key, l.sku_marca); }catch(_){}
+  const e=escapeHtml, u=(v, w)=>`<span class="fdr-u"${w?` style="min-width:${w}px"`:''}>${e(v)}</span>`;
+  const Q=(r, v)=>!(v>0)?'—':r.pack?pkPlano(v,r):`${fmtQty(v,r.kgpz)} ${unitOf(r.kgpz)}`;
+  const code=fdrCodigo(I), hoy=localDateStr(I.ts?new Date(I.ts):serverNow());
+  const pend=filas.filter(f=>f.pend>0), rech=filas.filter(f=>f.rech>0);
+  const tr=f=>`<tr><td>${e(skuDe.get(rvSkuOf(f.r))||'')}</td><td>${e(f.r.producto)}</td><td class="bc">${e(f.r.barcode||'')}</td><td class="n">${e(Q(f.r,f.debia))}</td><td class="n"><b>${e(Q(f.r,f.rep))}</b></td><td class="n">${e(Q(f.r,f.rech))}</td><td>${e(f.mot)}</td><td class="n">${f.pend>0?`<b>${e(Q(f.r,f.pend))}</b>`:'Repuesto'}</td></tr>`;
+  const ajenoTr=r=>`<tr><td></td><td>${e(r.producto)}</td><td class="bc">${e(r.barcode||'')}</td><td class="n">—</td><td class="n">—</td><td class="n"></td><td>No viene en el formato de devolución: se regresa</td><td class="n">—</td></tr>`;
+  const ref=[rp.folio?`Factura: <b>${e(rp.folio)}</b>`:'Factura: '+u('', 120), I.num_oc&&I.num_oc.length?`Orden de compra: <b>${e(I.num_oc.join(', '))}</b>`:'',
+    rp.fecha?`Entrega: <b>${e(fdrFecha(rp.fecha))}</b>`:'', `Reposición: <b>${e(fdrFecha(I.fecha||hoy))}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ');
+  const estado=pend.length
+    ? `<p class="rpc-estado"><b>Sigue pendiente: ${pend.length} producto${pend.length===1?'':'s'}</b> (última columna). El proveedor puede reponer${pend.length===1?'lo':'los'} en otra visita con el mismo formato y este código; lo que no reponga se descuenta de la factura.</p>`
+    : `<p class="rpc-estado"><b>Formato ${e(code||'de devolución')} liquidado:</b> el proveedor repuso todo lo que se debía.</p>`;
+  fdrCerrar();
+  document.body.insertAdjacentHTML('beforeend', `<div id="fdr" class="fdr-wrap" role="dialog" aria-label="Constancia de reposición">
+    <div class="fdr-bar"><button class="btn btn-secondary" onclick="fdrCerrar()">Cerrar</button><button class="btn btn-primary" onclick="fdrImprimir()">Imprimir</button></div>
+    <div class="note fdr-nota"><b>Imprime dos copias</b> y fírmenlas los dos: una se la lleva el proveedor; la otra se engrapa al formato de devolución original.${rech.length||ajenos.length?' Lo rechazado otra vez se regresa ahora en el camión.':''}</div>
+    <div class="note fdr-nota fdr-idq" id="fdr-idq"></div>
+    <div class="fdr-page">
+      <div class="fdr-top"><div><div class="fdr-emp">${e(FDR_EMPRESA[0])}</div><div class="fdr-dir">${FDR_EMPRESA.slice(1).map(e).join('<br>')}</div></div><img class="fdr-logo" src="${FDR_LOGO}" alt="Calii"></div>
+      <div class="rpc-tit">Constancia de reposición</div>
+      <p>Estimado proveedor ${u(I.proveedor||rpProv(I), 200)},</p>
+      <p>Por medio de la presente, con fecha de ${u(fdrFecha(hoy), 140)}, hacemos constar que recibimos la reposición de los productos de nuestro Formato de devolución${code?` <b>${e(code)}</b>`:''}. Abajo, por producto: lo que se debía, lo que se repuso hoy, lo que se rechazó otra vez y se regresa (con su motivo) y lo que sigue pendiente.</p>
+      <p class="fdr-ref">${ref}</p>${fdrCodigoHtml(I)}
+      <table class="fdr-t rpc-t"><thead><tr><th style="width:8%">SKU Prov.</th><th>Descripción del Producto</th><th style="width:14%">Código de barras</th><th style="width:7%">Se debía</th><th style="width:10.5%">Repuesto hoy</th><th style="width:11.5%">Rechazado otra vez</th><th style="width:15%">Motivo de rechazo</th><th style="width:10%">Sigue pendiente</th></tr></thead>
+        <tbody>${filas.map(tr).join('')}${ajenos.map(ajenoTr).join('')}</tbody></table>
+      ${estado}
       <p>Departamento de Calidad y Recibo, Calii-Market MH/CH ${u(hubName(I.hub), 180)}</p>
       <div class="fdr-firmas"><div><div class="fdr-linea"></div>Calii<br>(Nombre y firma)<div class="fdr-nombre">${e((I.receptores||[I.receptor]).filter(Boolean).join(', '))}</div></div>
         <div><div class="fdr-linea"></div>Proveedor<br>(Nombre y firma)</div><div class="fdr-id" id="fdr-id"></div></div>
@@ -6705,11 +6755,13 @@ function admCalVer(i, m='admin'){
    calDocs loads once per bar (r.docs): the invoice events (Factura = photos of the read the latest review used; any age) and
    the report, so the FDR is built here (fdrAbrir(ctx)) without opening the reception. Grey while loading or when there's
    nothing (no photo / nothing goes back). */
+const c_rp=r=>!!(r && r.cerrada && (r.cerrada.reposicion || isRpArea(r.cerrada.area || r.area)));
 function calDocsBtns(r, i){
   const D=r.docs, cargando=!D, fac=D&&D.readId, n=D&&D.ctx?new Set(fdrItems(D.ctx.rows, fdrFac(D.ctx)).map(x=>rvSkuOf(x.r))).size:0;
   const t=(on, label, why)=>on?'':` disabled title="${escapeHtml(cargando?'Cargando…':why)}"`;
   return `<span id="cal-docs-${i}" style="display:contents"><button class="btn btn-secondary"${t(fac,'','Sin foto de factura')} onclick="calFactura(${i})">Factura</button>`
-    +`<button class="btn btn-secondary"${t(n,'','Nada que devolver')} onclick="calFdr(${i})">FDR${n?' · '+n:''}</button></span>`
+    +(c_rp(r)?`<button class="btn btn-secondary"${t(D&&D.ctx,'','')} onclick="calFdr(${i})">Constancia</button></span>`
+      :`<button class="btn btn-secondary"${t(n,'','Nada que devolver')} onclick="calFdr(${i})">FDR${n?' · '+n:''}</button></span>`)
     +(D&&D.error?`<div class="muted" style="font-size:12px;width:100%">${escapeHtml(D.error)}</div>`:'');
 }
 async function calDocs(i){
