@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -37,6 +37,26 @@ test('suppliers whose invoice is not read (Mission: handwritten tickets)', () =>
     assert.equal(facSinLectura(p), 'Mission: ticket escrito a mano', p);
   for (const p of ['Artemisa', 'Misión Distribuidora', 'Commission Foods', 'Gruma', 'Bimbo', '', null, undefined])
     assert.equal(facSinLectura(p), null, String(p));
+});
+
+test('picks sent back to Invoice Reader (elegir): when and what', () => {
+  const base = { sessionId: 'mh-condesa__pd-bimbo__2026-12-09__1', readId: 'r1', sourceRow: 4, fila: { sourceRow: 4, sku: null, confident: false } };
+  const body = { action: 'elegir', sessionId: base.sessionId, readId: 'r1', sourceRow: 4, sku: 'BIM123' };
+  // a suggested candidate tapped, or a product found with «Buscar en la orden»: same call, the OC line's SKU Calii
+  assert.deepEqual(facElegirBody({ ...base, pick: '7501000123456', sku: 'BIM123' }), body);
+  // changed later to another product: sent again; the same product again: not
+  assert.deepEqual(facElegirBody({ ...base, pick: '7501000999999', sku: 'BIM999', enviado: 'BIM123' }).sku, 'BIM999');
+  assert.equal(facElegirBody({ ...base, pick: '7501000123456', sku: 'BIM123', enviado: 'BIM123' }), null);
+  // a sure row corrected to another product: sent; accepting the sure product: not
+  const segura = { sourceRow: 4, sku: 'BIM555', confident: true };
+  assert.deepEqual(facElegirBody({ ...base, fila: segura, pick: '7501000123456', sku: 'BIM123' }), body);
+  assert.equal(facElegirBody({ ...base, fila: segura, pick: '7501000555555', sku: 'BIM555' }), null);
+  // OC-only / hand-added line (no read row), «No está en la orden», cleared pick, no SKU: nothing sent
+  assert.equal(facElegirBody({ ...base, readId: null, pick: '7501000123456', sku: 'BIM123' }), null);
+  assert.equal(facElegirBody({ ...base, sourceRow: null, pick: '7501000123456', sku: 'BIM123' }), null);
+  assert.equal(facElegirBody({ ...base, pick: 'no_oc', sku: '' }), null);
+  assert.equal(facElegirBody({ ...base, pick: null, sku: 'BIM123' }), null);
+  assert.equal(facElegirBody({ ...base, pick: '7501000123456', sku: '' }), null);
 });
 
 const fx = f => join(root, 'fixtures', f);

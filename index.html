@@ -5698,6 +5698,20 @@ function facMismoProveedor(a, b){
   const w=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(x=>x.length>2 && !STOP.has(x));
   const A=new Set(w(a)); return w(b).some(x=>A.has(x));
 }
+/* Picks taught back to Invoice Reader (2026-12-09, Jose): the reader only learns code/description → product from its own
+   review screen, and every hub now confirms here (Condesa's Bimbo pre-tickets print no code: the same breads picked on every
+   ticket). A receptor's pick of an OC product for a row of a read → recepción action `elegir` {sessionId, readId, sourceRow,
+   sku = SKU Calii}. Only a suggestion there (the next read lists it first in candidates; never sure). Not sent: «No está en la
+   orden», a cleared pick, a line with no read row (OC only, added by hand), no SKU, the row already sure with that SKU, or the
+   same SKU already sent for that row (`enviado`). → the body, or null. */
+function facElegirBody(o){
+  const row=Number(o && o.sourceRow), sku=String((o && o.sku)||'').trim();
+  if(!o || !o.sessionId || !o.readId || !Number.isInteger(row) || row<1) return null;
+  if(!o.pick || o.pick==='no_oc' || !sku) return null;
+  if(o.fila && o.fila.confident && String(o.fila.sku||'')===sku) return null;
+  if(o.enviado===sku) return null;
+  return { action:'elegir', sessionId:o.sessionId, readId:o.readId, sourceRow:row, sku };
+}
 /* Suppliers whose invoice isn't read (2026-12-08, Jose): Mission Foods' tickets are mostly handwritten, Invoice Reader misreads
    them and the comparison invents faltantes / excedentes. Their receptions start «Sin factura» with this motivo (the check runs
    against the OC); «Revisar con la factura» still switches back. Whole word, so «Artemisa» or «Misión» never match. Add a
@@ -6359,6 +6373,20 @@ function facPickLinea(row, v){
   if(document.getElementById('fid-res')) closeSheet();
   if(!FACV) return;
   if(v) FACV.picks[row]=v; else delete FACV.picks[row]; facBoxRender();
+  facElegirMandar(row, v);
+}
+// Fire-and-forget (facElegirBody): never awaited, never shown to the receptor. Skipped in Modo prueba and on localhost (stub).
+function facElegirMandar(row, v){
+  try{
+    if(DEMO || IR_LOCAL || !FACV) return;
+    const r=facLectura(); if(!r || !r.read_id) return;
+    const l=(FACV.lines||[]).find(x=>x.sku_key===v), I=FACV.info, env=FACV.irElegir||(FACV.irElegir={}), k=r.read_id+'|'+row;
+    const sku=l ? (skuCalii(l.barcode, l.producto, I.hub) || (l.nuevo && l.nuevo.sku) || '') : '';
+    const body=facElegirBody({ sessionId:I.session_id, readId:r.read_id, sourceRow:row, pick:v, sku, fila:(r.rows||[]).find(x=>x.sourceRow===row), enviado:env[k] });
+    if(!body) return;
+    env[k]=body.sku;
+    irPost(body).catch(e=>{ if(env[k]===body.sku) delete env[k]; console.warn('Invoice Reader elegir', e && e.message); });
+  }catch(e){ console.warn('Invoice Reader elegir', e && e.message); }
 }
 function facGuardarPicks(){ const r=facLectura(); if(!r) return; const c=facCmp(r); if(c.no_identificados.length || c.dudas.length || facRepPend(r, c).length) return; facGuardar(r, c); }
 function facCambiar(){ FACV.cambiando=true; FACV.elegida=null; FACV.picks={}; FACV.ack=false; FACV.lista=null; FACV.manual=false; FACV.recomparar=null; FACV.compStart=0; FACV.fact=null; FACV.verLista=false; facBoxRender(); }

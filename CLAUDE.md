@@ -231,6 +231,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   up to 3 suggestions to tap (photo, name, OC), «Buscar en la orden» / «Es otro de la orden» (sheet `facIdAbrir` with search:
   Sugeridos / Aún sin cobrar en la factura / Ya están en otro renglón) or «No está en la orden». Picked → teal row with Cambiar.
   Nothing is preselected. No native `<select>` here. Planted case: «Lácteos Prueba» LP-0778.
+  **Picks go back to Invoice Reader (2026-12-09, Jose):** every pick of an OC product for a read's row (`facPickLinea`) also
+  sends recepción `elegir {sessionId, readId, sourceRow, sku = SKU Calii}` (`facElegirMandar`, fire-and-forget, errors only
+  to the console; `facElegirBody` in FACTURA-PURE decides: never «No está en la orden», no SKU, a sure row's own product, or
+  the same SKU again for that row). Only a suggestion for the next read there. Off in Modo prueba and on localhost.
 - Repeated pick (2026-11-25): `facRepetidos` finds an OC line where a hand pick joined invoice rows with different codes;
   the picks screen shows both rows and won't save until the pick changes or «Sí, son el mismo producto» (`FACV.repOk`, per
   read and set of rows). A warning, not a ban: one product can come under two codes. Automatic re-comparisons never ask.
