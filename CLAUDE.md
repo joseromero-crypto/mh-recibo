@@ -517,11 +517,15 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `recibo/comercial/sin-coincidencia/{fecha}__{epochMs}.csv`, newest wins. `spvNorm` reads either shape (file column names in
   `SPV_COLS`). `spvAgrupar`: one row per normName(proveedor)|clave, clave without leading «*» (`spvClave`), invoices added,
   hubs joined minus «Pruebas de facturas»; rows without clave → «Sin clave en la factura» (reader problem, no buttons).
-  SKU (`spvSku`): pick here (`st.spvPick`, «Buscar producto»/«Cambiar producto» sheet over Masterview by SKU, `mvPorSku`) >
-  «SKU Calii elegido» (recibo) > «SKU sugerido» (reader); the pick lives only in this visit. No confirm / discard:
-  «Descargar CSV para Retool» (SKU Calii, SKU Proveedor, no BOM) = every row with a SKU, same warning (one SKU with 2+ claves). Modo
-  prueba: a planted «Sin coincidencia» CSV (`DEMO.st.spvPlantado`): *796 + 796 merged, sugerencia, sin producto, two claves on
-  one SKU, sin clave.
+  **Simplified (2026-12-09, Jose): a plain list of what was read and didn't match, per supplier.** A read clave + a guessed SKU
+  was never safe to load into Retool, so no product guesses, no SKU picking, no Retool CSV, no message: comercial asks the
+  supplier and fixes Retool by hand. `spvPorProveedor` → one `<details>` per supplier (claves · facturas · última; open ones
+  kept in `st.spvAbierto`), each clave with every printed form (*796 / 796), barcode, invoice text, facturas, última, hubs.
+  «Descargar lista (CSV)» (`spvCsv`). **Fixed = gone (no tracking here):** Invoice Reader rebuilds «Sin coincidencia» on every
+  call against its Masterview catalog (`mv_product_city`, with Retool's SKU Proveedor), re-matching all its last 200 reads, so a
+  clave loaded in Retool drops off after the next Masterview upload there. The tab refetches the live list each time it's
+  opened. Modo prueba: `demoIr` answers `sinCoincidencia` from the
+  planted rows (`DEMO.data.spvFilas`, file kept as fallback); panel «Invoice Reader ya reconoce Arca 796» (`DEMO.st.spvFijos`).
 
 ## Admin → Fotos con problemas (2026-12-08, Jose)
 - Invoice Reader's recepción endpoint, `irPost({action:'fotosProblemas'})` (read-only, ~2 s), loaded each time the tab opens,

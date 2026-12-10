@@ -331,6 +331,7 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .tabs .choice{flex-shrink:0;min-height:36px;padding:0 14px;font-size:13px;font-weight:600;border-radius:var(--r-pill);background:transparent;color:var(--c-muted)}
 .tabs .choice.sel{background:var(--c-white);color:var(--c-ink);box-shadow:0 1px 3px rgba(14,26,25,.12)}
 .cod-mas summary{cursor:pointer}
+.spv-fila{padding:8px 0;border-top:1px solid var(--c-line)}.spv-fila:first-of-type{margin-top:8px}
 .spv-res{display:flex;gap:10px;align-items:center;width:100%;border:none;background:var(--c-surface);border-radius:var(--r-md);padding:8px 10px;margin-bottom:6px;cursor:pointer;font:inherit;color:inherit}
 .adm-row{background:var(--c-surface);border-radius:var(--r-lg);padding:12px 14px;margin-bottom:8px;font-size:14px;line-height:1.45}
 .adm-row .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
@@ -6978,7 +6979,7 @@ async function admCodigos(el, m='admin'){
 }
 // Códigos: two lists, both ending in a Retool CSV (column B = what changes)
 function codTabsHtml(m){ const t=VST(m).codTipo||'barcode';
-  return `<div class="tabs" style="margin-top:0">${[['barcode','Códigos de barras'],['spv','SKU proveedor']].map(([k,n])=>`<button class="choice ${t===k?'sel':''}" onclick="VST('${m}').codTipo='${k}';vRender('${m}')">${n}</button>`).join('')}</div>`; }
+  return `<div class="tabs" style="margin-top:0">${[['barcode','Códigos de barras'],['spv','SKU proveedor']].map(([k,n])=>`<button class="choice ${t===k?'sel':''}" onclick="VST('${m}').codTipo='${k}';${k==='spv'?`VST('${m}').spvApi=undefined;`:''}vRender('${m}')">${n}</button>`).join('')}</div>`; }
 // The warning above every Retool download: nothing was confirmed row by row
 // A scanned «code» with letters or under 6 characters was typed text (the receptor searched by name in the scan field):
 // it would land in Retool's barcode field, so it stays out of the CSV.
@@ -7025,19 +7026,17 @@ function admCodigosCsv(m='admin'){
   downloadText(`codigos-incorrectos_${todayStr()}_${st.codDias||7}d.csv`, [cols.map(csvCell).join(',')].concat(body).join('\r\n')+'\r\n');
 }
 
-/* ── Códigos · SKU proveedor (comercial-plan §3b, phase 5): invoice rows Invoice Reader couldn't match to a product, so
-   Retool needs that supplier code under «SKU Proveedor». Source: Invoice Reader's «Sin coincidencia» list — its API
-   action `sinCoincidencia` when it exists (spvDesdeApi), else the CSV comercial downloads there and uploads here
-   (recibo/comercial/sin-coincidencia/{fecha}__{epochMs}.csv, newest wins). One row per proveedor + clave (leading «*» off:
-   Retool stores «*796» as «796»). «Pruebas de facturas» is left out of Hubs. SKU: what comercial picked here (this visit
-   only) > «SKU Calii elegido» (receptor's pick in recibo) > «SKU sugerido» (reader's suggestion). The Retool CSV (SKU Calii,
-   SKU Proveedor) takes every row with a SKU (Jose, 2026-11-26: no confirm / discard step; a warning asks to review it). ── */
+/* ── Códigos · SKU proveedor (comercial-plan §3b; simplified 2026-12-09, Jose): what Invoice Reader read on supplier
+   invoices and couldn't find in the catalog, per supplier — the clave and text as read, nothing more. No product guesses,
+   no Retool CSV (a read clave + a guessed SKU was never safe to load), no message. Comercial asks the supplier and fixes
+   Retool by hand. Source: Invoice Reader's «Sin coincidencia» — its API action `sinCoincidencia` (spvDesdeApi), else the
+   CSV comercial downloads there and uploads here (recibo/comercial/sin-coincidencia/{fecha}__{epochMs}.csv, newest wins).
+   One row per proveedor + clave (leading «*» off for grouping; every printed form shown). «Pruebas de facturas» left out. ── */
 const SPV_DIR='comercial/sin-coincidencia/';
 const SPV_COLS={ proveedor:['Proveedor'], ciudad:['Ciudad'], clave:['Clave proveedor','Clave'], codigo_barras:['Código de barras','Codigo de barras'],
   descripcion:['Descripción en factura','Descripcion en factura','Descripción'], motivo:['Motivo'], facturas:['Facturas'], ultima_vez:['Última vez','Ultima vez'],
-  hubs:['Hubs'], articulo_recibo:['Artículo elegido en recibo','Articulo elegido en recibo'], sku_recibo:['SKU Calii elegido'],
-  sugerencia:['Sugerencia sin confirmar'], sku_sugerido:['SKU sugerido'] };
-let _spv=[], _mvSku=null;
+  hubs:['Hubs'] };
+let _spv=[];
 const spvClave=c=>String(c==null?'':c).trim().replace(/^\*+/,'').trim();
 function spvYmd(s){
   const t=String(s||'').trim(); let m=t.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[1]+'-'+m[2]+'-'+m[3];
@@ -7051,7 +7050,7 @@ function spvNorm(o){
   const fac=Array.isArray(o.facturas)?o.facturas.length:g('facturas'), n=Number(String(fac).replace(/[^\d.]/g,''));
   return { proveedor:g('proveedor'), ciudad:g('ciudad'), claveRaw:g('clave'), clave:spvClave(g('clave')), codigo_barras:g('codigo_barras'), descripcion:g('descripcion'),
     motivo:g('motivo'), facturas:/^\d+(\.\d+)?$/.test(String(fac).trim())?n:String(fac).split(/\s*[,;]\s*/).filter(Boolean).length, ultimaTxt:g('ultima_vez'), ultima:spvYmd(g('ultima_vez')),
-    hubs, articulo_recibo:g('articulo_recibo'), sku_recibo:g('sku_recibo'), sugerencia:g('sugerencia'), sku_sugerido:g('sku_sugerido') };
+    hubs };
 }
 // Rows of the same supplier + clave are one fix: invoices added up, hubs joined, the latest date kept
 function spvAgrupar(rows){
@@ -7063,27 +7062,19 @@ function spvAgrupar(rows){
     if(!x){ by.set(k, Object.assign(r, { key:k, hubs:new Set(r.hubs), claves:new Set([r.claveRaw]) })); continue; }
     x.facturas+=r.facturas; r.hubs.forEach(h=>x.hubs.add(h)); x.claves.add(r.claveRaw);
     if(r.ultima>x.ultima){ x.ultima=r.ultima; x.ultimaTxt=r.ultimaTxt; }
-    for(const f of ['ciudad','codigo_barras','descripcion','articulo_recibo','sku_recibo','sugerencia','sku_sugerido']) if(!x[f] && r[f]) x[f]=r[f];
+    for(const f of ['ciudad','codigo_barras','descripcion','motivo']) if(!x[f] && r[f]) x[f]=r[f];
   }
   return { filas:[...by.values()].sort((a,b)=>b.facturas-a.facturas || a.proveedor.localeCompare(b.proveedor)), sinClave };
-}
-// Masterview by SKU Calii (barcode entries carry it; name entries don't)
-function mvPorSku(sku){
-  if(!_mvSku || _mvSku.db!==S.imgDb){
-    const m=new Map(), add=e=>{ if(e && typeof e==='object' && e.sku && !m.has(e.sku)) m.set(e.sku, { sku:e.sku, name:e.name||'', url:imgUrl(e) }); };
-    for(const k in S.imgDb) add(S.imgDb[k]); for(const k in S.imgAlt||{}) (S.imgAlt[k]||[]).forEach(add);
-    _mvSku={ db:S.imgDb, m };
-  }
-  return sku ? _mvSku.m.get(sku)||null : _mvSku.m;
 }
 async function spvDesdeApi(){
   try{ const j=await irPost({ action:'sinCoincidencia' }); return j && Array.isArray(j.rows) ? j : null; }catch(_){ return null; }
 }
+/* Fixed = gone: Invoice Reader rebuilds «Sin coincidencia» on every call against its Masterview catalog (mv_product_city,
+   with Retool's SKU Proveedor), so a clave loaded in Retool drops off after the next Masterview upload there. */
 async function spvCargar(el, m){
   const st=VST(m);
-  if(IMGDB_READY) await IMGDB_READY;
   el.innerHTML=codTabsHtml(m)+'<div class="muted">Cargando…</div>';
-  st.spvPick=st.spvPick||{};
+  st.spvAbierto=st.spvAbierto||new Set();
   const [api, files]=await Promise.all([
     st.spvApi!==undefined ? st.spvApi : spvDesdeApi(),
     sbList(SPV_DIR).catch(()=>[])]);
@@ -7100,40 +7091,40 @@ async function spvCargar(el, m){
   const g=spvAgrupar(rows||[]); _spv=g.filas; st.spvSinClave=g.sinClave; st.spvHay=rows!=null;
   spvRender(el, m);
 }
-function spvSku(r, m){ const p=VST(m).spvPick[r.key];
-  if(p) return { sku:p.sku, origen:'comercial' };
-  if(r.sku_recibo) return { sku:r.sku_recibo, origen:'recibo' };
-  if(r.sku_sugerido) return { sku:r.sku_sugerido, origen:'sugerencia' };
-  return { sku:'', origen:'' };
+// Per supplier: claves, invoices, last one. Most invoices first.
+function spvPorProveedor(){
+  const by=new Map();
+  for(const r of _spv){ const k=normName(r.proveedor)||'sin proveedor'; let p=by.get(k);
+    if(!p){ p={ k, nombre:r.proveedor||'Proveedor sin identificar', ciudades:new Set(), filas:[], facturas:0, ultima:'' }; by.set(k, p); }
+    if(r.ciudad) p.ciudades.add(r.ciudad); p.filas.push(r); p.facturas+=r.facturas||0; if(r.ultima>p.ultima) p.ultima=r.ultima; }
+  return [...by.values()].sort((a,b)=>b.filas.length-a.filas.length || b.facturas-a.facturas || a.nombre.localeCompare(b.nombre));
 }
-const SPV_ORIGEN={ recibo:'Elegido en recibo', sugerencia:'Sugerencia del lector', comercial:'Elegido aquí' };
 function spvRender(el, m){
   const st=VST(m), M=`'${m}'`;
-  let h=codTabsHtml(m)+`<div class="muted" style="margin-bottom:8px">Renglones de factura que Invoice Reader no pudo ligar a un producto: a Retool le falta la clave del proveedor en <b>SKU Proveedor</b>. El CSV es para la carga masiva.</div>`;
+  let h=codTabsHtml(m)+`<div class="muted" style="margin-bottom:8px">Claves que Invoice Reader leyó en facturas de proveedor y no encontró en el catálogo, por proveedor. La clave y la descripción son lo que leyó en la foto. Cuando la clave queda en Retool (SKU Proveedor) y se sube Masterview en Invoice Reader, sale de esta lista.</div>`;
   h+=`<label class="btn btn-secondary btn-block" style="margin-bottom:6px">Subir archivo «Sin coincidencia» (CSV de Invoice Reader)<input type="file" accept=".csv,text/csv,text/plain" style="display:none" onchange="spvSubir(this, ${M})"></label>`
     +(st.spvFuente?`<div class="muted" style="font-size:12px;margin-bottom:8px">${st.spvFuente}</div>`:'');
   if(!st.spvHay){ el.innerHTML=h+'<div class="empty-hint">Todavía no hay lista. En Invoice Reader descarga «Sin coincidencia» como CSV y súbela aquí.</div>'; return; }
-  const rows=_spv.map((r,i)=>Object.assign({ r, i }, spvSku(r, m))), con=rows.filter(x=>x.sku), sin=rows.filter(x=>!x.sku);
-  const dup=new Map(); con.forEach(x=>{ const a=dup.get(x.sku)||[]; a.push(x.r.clave); dup.set(x.sku, a); });
-  const dups=[...dup.entries()].filter(([,a])=>new Set(a).size>1).map(([s,a])=>`El SKU <b>${escapeHtml(s)}</b> sale con ${a.length} claves (${a.map(escapeHtml).join(', ')}). Retool guarda una SKU Proveedor por artículo: deja solo la correcta.`);
-  h+=`<button class="btn btn-primary btn-block" ${con.length?'':'disabled'} onclick="spvRetoolCsv(${M})">Descargar CSV para Retool${con.length?' · '+con.length:''}</button>`
-    +codAvisoHtml(con.length, sin.length, dups);
-  const fila=x=>{ const r=x.r, mv=x.sku?mvPorSku(x.sku):null;
-    const prod=x.sku?`<div style="display:flex;gap:10px;align-items:center;margin-top:8px">${mv&&mv.url?`<img class="thumb" src="${escapeHtml(mv.url)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
-        <div style="flex:1;min-width:0"><b>${escapeHtml(mv&&mv.name||r.articulo_recibo||r.sugerencia||'Producto')}</b><div style="font-size:13px">SKU Calii <b>${escapeHtml(x.sku)}</b>${mv?'':' <span class="muted">(no está en Masterview)</span>'}</div></div></div>
-        <div style="margin-top:4px"><span class="tag${x.origen==='sugerencia'?'':' green'}">${SPV_ORIGEN[x.origen]||''}</span></div>`
-      :`<div class="muted" style="font-size:13px;margin-top:6px">Sin producto: búscalo para que vaya en el CSV.</div>`;
-    return `<div class="adm-row"><div class="muted" style="font-size:12px">${escapeHtml(r.proveedor)}${r.ciudad?' · '+escapeHtml(r.ciudad):''}</div>
-      <div style="font-size:14px">En la factura: «<b>${escapeHtml(r.descripcion||'—')}</b>»</div>
-      <div style="font-size:14px">Clave del proveedor: <b>${escapeHtml(r.clave)}</b>${[...r.claves].some(c=>c!==r.clave)?` <span class="muted" style="font-size:12px">(en la factura ${[...r.claves].map(escapeHtml).join(', ')})</span>`:''}${r.codigo_barras?` · código ${escapeHtml(r.codigo_barras)}`:''}</div>
-      <div class="muted" style="font-size:12px">${pvPl(r.facturas||0,'factura')}${r.hubs.size?' · '+escapeHtml([...r.hubs].join(', ')):''}${r.ultima?' · última '+fechaLarga(r.ultima):r.ultimaTxt?' · última '+escapeHtml(r.ultimaTxt):''}</div>
-      ${prod}<div class="btns"><button class="btn btn-secondary" onclick="spvBuscar(${x.i},${M})">${x.sku?'Cambiar producto':'Buscar producto'}</button></div></div>`; };
-  h+=`<div class="section-title">En el CSV · ${con.length}</div>`+(con.map(fila).join('')||'<div class="muted" style="font-size:13px">Ninguno tiene producto.</div>');
-  if(sin.length) h+=`<div class="section-title">Sin producto · ${sin.length}</div>`+sin.map(fila).join('');
+  const provs=spvPorProveedor();
+  h+=`<div class="info-card" style="font-size:14px"><b>${pvPl(provs.length,'proveedor','proveedores')} · ${pvPl(_spv.length,'clave')} sin identificar</b></div>`
+    +`<button class="btn btn-secondary btn-block" style="margin-bottom:8px" ${_spv.length?'':'disabled'} onclick="spvCsv()">Descargar lista (CSV)</button>`;
+  const fila=r=>`<div class="spv-fila"><div style="font-size:14px"><b>${escapeHtml([...r.claves].join(' / '))}</b>${r.codigo_barras?` <span class="muted">· código de barras ${escapeHtml(r.codigo_barras)}</span>`:''}</div>
+    <div style="font-size:14px">«${escapeHtml(r.descripcion||'—')}»</div>
+    <div class="muted" style="font-size:12px">${pvPl(r.facturas||0,'factura')}${r.ultima?' · última '+fechaLarga(r.ultima):r.ultimaTxt?' · última '+escapeHtml(r.ultimaTxt):''}${r.hubs.size?' · '+escapeHtml([...r.hubs].join(', ')):''}${r.motivo&&r.motivo!=='Sin coincidencia'&&r.motivo!=='No está en Masterview'?' · '+escapeHtml(r.motivo):''}</div></div>`;
+  h+=provs.map(p=>`<details class="cod-mas adm-row" ${st.spvAbierto.has(p.k)?'open':''} ontoggle="spvToggle(${facJs(p.k)},this.open,${M})">
+      <summary><b>${escapeHtml(p.nombre)}</b>${p.ciudades.size?' <span class="muted">· '+escapeHtml([...p.ciudades].join(', '))+'</span>':''}
+        <div class="muted" style="font-size:13px;font-weight:400">${pvPl(p.filas.length,'clave')} · ${pvPl(p.facturas,'factura')}${p.ultima?' · última '+fechaLarga(p.ultima):''}</div></summary>
+      ${p.filas.map(fila).join('')}</details>`).join('');
   const sc=st.spvSinClave||[];
-  if(sc.length) h+=`<details class="cod-mas"><summary class="section-title">Sin clave en la factura · ${sc.length}</summary><div class="muted" style="font-size:13px;margin-bottom:6px">La factura no trae clave del proveedor: no hay nada que cargar en SKU Proveedor. Es un problema de lectura para Invoice Reader.</div>`
+  if(sc.length) h+=`<details class="cod-mas"><summary class="section-title">Sin clave en la factura · ${sc.length}</summary><div class="muted" style="font-size:13px;margin-bottom:6px">La factura no trae clave del proveedor (o no se leyó): es un problema de lectura para Invoice Reader.</div>`
     +sc.map(r=>`<div class="adm-row"><div class="muted" style="font-size:12px">${escapeHtml(r.proveedor)}${r.hubs.length?' · '+escapeHtml(r.hubs.join(', ')):''}${r.ultimaTxt?' · '+escapeHtml(r.ultimaTxt):''}</div><div style="font-size:14px">«${escapeHtml(r.descripcion||'—')}»</div>${r.motivo?`<div class="muted" style="font-size:12px">${escapeHtml(r.motivo)}</div>`:''}</div>`).join('')+`</details>`;
   el.innerHTML=h;
+}
+function spvToggle(k, open, m){ const s=VST(m).spvAbierto; if(open) s.add(k); else s.delete(k); }
+function spvCsv(){
+  const cols=['Proveedor','Ciudad','Clave en la factura','Código de barras','Descripción en factura','Facturas','Última factura','Hubs','Motivo'];
+  const out=[]; for(const p of spvPorProveedor()) for(const r of p.filas) out.push([r.proveedor, r.ciudad, [...r.claves].join(' / '), r.codigo_barras, r.descripcion, r.facturas, r.ultima||r.ultimaTxt, [...r.hubs].join(', '), r.motivo]);
+  downloadText(`sku-proveedor_sin-identificar_${todayStr()}.csv`, [cols].concat(out).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n');
 }
 async function spvSubir(input, m){
   const f=input.files && input.files[0]; input.value=''; if(!f) return;
@@ -7145,35 +7136,6 @@ async function spvSubir(input, m){
   catch(e){ toast(isNetErr(e)?'Sin conexión: no se subió':'No se subió: '+e.message, 4000); return; }
   toast(`✓ Lista subida · ${pvPl((p.data||[]).length,'renglón','renglones')}`);
   const st=VST(m); st.spvApi=null; spvCargar(vEl(m), m);
-}
-// Retool file: column A SKU Calii, column B SKU Proveedor (no BOM: the header must reach Retool as plain «SKU Calii»)
-function spvRetoolCsv(m){
-  const con=_spv.map(r=>({ r, s:spvSku(r, m) })).filter(x=>x.s.sku); if(!con.length) return;
-  const body=[['SKU Calii','SKU Proveedor']].concat(con.map(x=>[x.s.sku, x.r.clave])).map(x=>x.map(csvCell).join(',')).join('\r\n')+'\r\n';
-  downloadText(`retool_sku-proveedor_${todayStr()}.csv`, body, true);
-}
-// «Buscar producto»: Masterview products with a SKU, by name words (or the SKU itself)
-let _spvBus=null;
-function spvBuscar(i, m){
-  const r=_spv[i]; if(!r) return; _spvBus={ i, m };
-  openSheet('Buscar producto', `<div class="note" style="margin-bottom:10px">En la factura: «<b>${escapeHtml(r.descripcion||'—')}</b>» · ${escapeHtml(r.proveedor)} · clave ${escapeHtml(r.clave)}</div>
-    <input id="spv-q" class="text-input" placeholder="Nombre del producto o SKU" autocomplete="off" oninput="spvBuscarRes(this.value)">
-    <div id="spv-res" style="margin-top:10px"></div>`);
-  const q=(r.articulo_recibo||r.sugerencia||r.descripcion||'').split(/\s+/).slice(0,2).join(' ');
-  const inp=document.getElementById('spv-q'); inp.value=q; spvBuscarRes(q); setTimeout(()=>inp.focus(), 60);
-}
-function spvBuscarRes(q){
-  const el=document.getElementById('spv-res'); if(!el) return;
-  const ws=normName(q).split(' ').filter(Boolean), Q=String(q||'').trim().toUpperCase();
-  if(!ws.length){ el.innerHTML='<div class="muted">Escribe parte del nombre.</div>'; return; }
-  const out=[]; for(const p of mvPorSku().values()){ const n=normName(p.name); if(p.sku===Q || ws.every(w=>n.includes(w))){ out.push(p); if(out.length>=40) break; } }
-  el.innerHTML=out.map(p=>`<button class="ritem spv-res" onclick="spvElegir(${facJs(p.sku)})">${p.url?`<img class="thumb" src="${escapeHtml(p.url)}" alt="" loading="lazy">`:'<div class="thumb"></div>'}
-    <span style="flex:1;min-width:0;text-align:left"><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:12px">SKU ${escapeHtml(p.sku)}</span></span></button>`).join('')
-    ||'<div class="muted">Nada coincide. Prueba con otra palabra.</div>';
-}
-function spvElegir(sku){
-  if(!_spvBus) return; const { i, m }=_spvBus, r=_spv[i], st=VST(m);
-  st.spvPick[r.key]={ sku }; _spvBus=null; closeSheet(); spvRender(vEl(m), m);
 }
 
 /* ── Proveedores: supplier insights for comercial (view only). Closed pd-* receptions whose session fecha falls in the
@@ -7978,7 +7940,7 @@ function demoGenerar(){
       'El formato de devolución (Recepciones de proveedor cerradas → Yogures Prueba) trae el código FDR arriba de la tabla');
   }
   /* ── Códigos → SKU proveedor (comercial-plan §3b): a «Sin coincidencia» CSV as Invoice Reader downloads it, planted once ── */
-  const spvEspera=[];
+  const spvEspera=[]; let spvFilas=null;
   {
     const [a,b,c]=take(3), sk=p=>{ const e=S.imgDb[bcKey(p.code)]; return e&&e.sku||''; };
     const H=['Proveedor','Ciudad','Clave proveedor','Código de barras','Descripción en factura','Motivo','Facturas','Última vez','Hubs','Artículo elegido en recibo','SKU Calii elegido','Sugerencia sin confirmar','SKU sugerido'];
@@ -7991,17 +7953,18 @@ function demoGenerar(){
       ['Qualtia','Mty','Q-11','','JAMON PAVO REB 250 G VP','Sin coincidencia','1',d(4),'MH Cumbres',c.producto,sk(c),'',''],
       ['Arca Continental','Mty','','','COCA COLA 355 ML LATA','Sin código en la factura','6',d(14),'MH Cumbres','','','',''],
       ['Arca Continental','Mty','','','FANTA NARANJA 600 ML','Sin código en la factura','2',d(14),'Pruebas de facturas','','','','']];
+    spvFilas={ H, rows };
     const path=SPV_DIR+addDaysStr(hoy,-1)+'__'+(Date.parse(addDaysStr(hoy,-1)+'T15:00:00Z'))+'.csv';
     if(!DEMO.st.spvPlantado){ DEMO.st.files[path]={ text:[H].concat(rows).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n', type:'text/csv; charset=utf-8', t:addDaysStr(hoy,-1)+'T15:00:00.000Z' }; DEMO.st.spvPlantado=true; DEMO_SAVE(); }
-    spvEspera.push('Comercial → Códigos → «SKU proveedor»: la lista ya está subida (archivo de ayer)',
-      `Arca «*796» y «796» son un solo renglón (4 facturas, MH Contry y MH Cumbres; «Pruebas de facturas» no aparece) → ${a.producto}, «Elegido en recibo»`,
-      `LALA LA-1182 → ${b.producto}, «Sugerencia del lector»`,
-      'Bimbo 55021: «Sin producto» → «Buscar producto» y elige uno; pasa a «En el CSV»',
-      `Qualtia Q-10 y Q-11 van al mismo SKU (${c.producto}) → el aviso dice que Retool guarda una SKU Proveedor por artículo`,
-      '2 renglones de Arca sin clave: aparte en «Sin clave en la factura», sin botones',
-      '«Descargar CSV para Retool» trae SKU Calii y SKU Proveedor de todos los que tienen producto; «Subir archivo» con otro CSV reemplaza la lista');
+    spvEspera.push('Comercial → Códigos → «SKU proveedor»: «Invoice Reader en vivo» (el archivo de ayer queda de respaldo)',
+      '4 proveedores, cada uno con sus claves, facturas y última fecha; sin productos sugeridos ni CSV para Retool',
+      'Arca «*796» y «796» son una sola clave (4 facturas, MH Contry y MH Cumbres; «Pruebas de facturas» no aparece)',
+      'Qualtia: 2 claves (Q-10, Q-11) · LALA LA-1182 · Bimbo 55021',
+      '«Descargar lista (CSV)»: Proveedor, Ciudad, Clave, Código de barras, Descripción, Facturas, Última factura, Hubs, Motivo',
+      'Panel → «Invoice Reader ya reconoce Arca 796» y vuelve a abrir la pestaña → Arca sale de la lista',
+      '2 renglones de Arca sin clave: aparte en «Sin clave en la factura»');
   }
-  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -8030,6 +7993,10 @@ async function demoIr(b){
     if(fs) return { photos:fs.grupos.map(g=>({ page:g.foto, url:demoFacturaUrl({ read_id:v.read_id+'-'+g.foto, rec:Object.assign({}, v.rec, { reference:g.folio||v.rec.reference, rows:facFilasDe(v.rec,[g.foto]) }) }) })) };
     return { photos:[{ page:1, url:demoFacturaUrl(v) }] }; }
   if(b.action==='fotosProblemas') return demoFotos();
+  if(b.action==='sinCoincidencia'){ const F=DEMO.data.spvFilas, fijos=DEMO.st.spvFijos||[]; if(!F) return { error:'sin datos' };
+    const keys=['proveedor','ciudad','clave','codigo_barras','descripcion','motivo','facturas','ultima_vez','hubs','articulo_recibo','sku_recibo','sugerencia','sku_sugerido'];
+    return { generado:serverNow().toISOString(), rows:F.rows.filter(r=>!fijos.includes(r[0]+'|'+spvClave(r[2]))).map(r=>{ const o={}; keys.forEach((k,n)=>o[k]=r[n]);
+      o.facturas=Number(o.facturas)||0; o.hubs=String(o.hubs).split(/\s*,\s*/).filter(Boolean); return o; }) }; }
   return { error:'acción desconocida' };
 }
 // Admin → Fotos con problemas in Modo prueba: fixed synthetic answer (shape of Invoice Reader's fotosProblemas)
@@ -8128,6 +8095,7 @@ function demoRender(){
     h+=`<div class="info-card" style="font-size:14px">Inicio → <b>Comercial</b> → <b>Códigos</b> (o Admin → Códigos). Ya hay escaneos con «Código incorrecto en sistema» en los últimos días.</div>
       <div class="demo-sec">Lo que la app debería marcar</div><ul class="demo-espera">${(DEMO.data.codigosEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Códigos · SKU proveedor</div><ul class="demo-espera">${(DEMO.data.spvEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
+      <button class="btn btn-secondary btn-block" style="margin:6px 0" ${(DEMO.st.spvFijos||[]).includes('Arca Continental|796')?'disabled':''} onclick="DEMO.st.spvFijos=(DEMO.st.spvFijos||[]).concat('Arca Continental|796');DEMO_SAVE();for(const m of ['admin','comercial']){ const st=VST(m); if(st) st.spvApi=undefined; }demoRender()">Invoice Reader ya reconoce Arca 796</button>
       <div class="demo-sec">Calendario · entradas en el sistema</div><ul class="demo-espera">${(DEMO.data.entradasEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Reposiciones</div>${DEMO.st.rpPlantado?`<div>${demoC128(DEMO.st.rpPlantado.code)}</div><button class="btn btn-secondary btn-block" style="margin:6px 0" onclick="demoCerrar();processScan('${DEMO.st.rpPlantado.code}','camara')">Escanear el formato (en Inicio → Reposición)</button>`:''}<ul class="demo-espera">${(DEMO.data.rpEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
   } else if(DUI.tab==='archivos'){
