@@ -8,7 +8,8 @@
  *                             Item, Cod. Barras, Ud, Pedido, Cajas, Fecha, Entrada, Status. An order closed in
  *                             Retool leaves this tab (it moves to «Resumen» as Cerrado).
  *       «Catalogo2»           per-city catalog: Ciudad, Cód. de barras, Producto, Proveedor, Kg/Pz, V Anaquel.
- *                             Caducidad mínima = Fecha de entrega + V Anaquel (the hub files compute it the same way).
+ *                             Caducidad mínima = Fecha de entrega + V Anaquel (the hub files compute it the same way);
+ *                             the app re-counts the same days from the reception date (pdCadRecibo, 2026-12-10).
  *       «Proveedores»         Proveedor Retool → Comprador (fallback when a supplier has no lines).
  *   - REFERENCIA per city (CIUDADES): one hub file holding «Encargados» (supplier → Comercial) and «Inv {city}» (Temp).
  *     The master has neither. The phones in Encargados are NOT read: the token sits in the public app, so the answer

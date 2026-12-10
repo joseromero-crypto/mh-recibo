@@ -91,6 +91,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   fechas_entrega, leido, comercial, comprador}`; lines carry `caducidad_min`, `temp`, `sku_marca`. No CSV. No phones anywhere. The CH stale-file modal skips these.
 - Recibir (`isPd()`): the receptor types only the pieces they accept (unfit ones are set aside, not counted). Card
   shows a Temp chip (`tempLabel`) and Caducidad mínima from the order line (`caducidadMin` reads `caducidad_min`).
+  **Counted from the reception date (2026-12-10, Quesos Chi-K at CH Guadalupe: OC dated 15 Dec arrived 10 Dec, 15 Dec +
+  27 = 11 Jan rejected good cheese):** the bridge gives Fecha de entrega + V Anaquel; `pdBuildEnvio` re-counts the same
+  days from `session_fecha` (`pdCadRecibo`) and keeps the bridge's date as `caducidad_oc`. `rpCaducidad` reads vida from
+  session_fecha when `caducidad_oc` is there (older envíos: from fechas_entrega). Modo prueba: «Abarrotes Prueba» late OC.
   No Fecha corta / Dañadas buttons, no recent-list Separar (that is CH's MNA). `guardQty`: typo guard, then count >
   Pedido (Kg: CH tolerance) → `c.exc` renders «Separa {n} para rechazo» on the card (`pdExcHtml`) with «Ya separé»
   (`detalle.excedente_ok` = n) or «Corregir la cantidad»; n = min(this scan, total − Pedido). Not in the order →
