@@ -5734,6 +5734,32 @@ function facSinLectura(proveedor){
   const n=String(proveedor||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ');
   const g=FAC_SIN_LECTURA.find(x=>x.re.test(n)); return g?g.motivo:null;
 }
+/* Quantity re-checked with the product (2026-12-10, Jose: once connected to Retool what the app says is what happens). A row
+   Invoice Reader wasn't sure of the product (confident false) got its quantity with no product, so nothing checked it against
+   Masterview's caja (CH Guadalupe D&D 2026-12-09: «DULCE CARLOS V SIN AZUCAR 10/17GR» Pza 1 came out a sure 1; one box of 10
+   arrived, OC 10; the receptor accepted 1 and typed 10 into Retool from a note). Once such a row is tied to an OC line (its
+   code, or the receptor's pick), Invoice Reader's recepción action `recalcular` re-runs it with that product (SKU Calii) and
+   its answer replaces piezas / quantityOk / notes / pack fields. Until it answers, and when it can't (no SKU Calii for the
+   line, an error), the row's quantity counts as unsure: asked, or settled by the OC, never taken as read.
+   facRecalcPares(rows, lineas, skuDe) → [{ sourceRow, sku }] (sku '' when the line has no SKU Calii);
+   facRecalcAplicar(rows, pares, got = { estado:'pend'|'ok'|'error', rows:Map(sourceRow → recalculated row) }) → rows. */
+function facRecalcPares(rows, lineas, skuDe){
+  const by=new Map((rows||[]).map(x=>[x.sourceRow, x])), out=[];
+  for(const l of lineas||[]) for(const n of l.filas||[]){ const x=by.get(n); if(x && !x.confident) out.push({ sourceRow:n, sku:String(skuDe(l.sku_key)||'').trim() }); }
+  return out.sort((a,b)=>a.sourceRow-b.sourceRow);
+}
+function facRecalcAplicar(rows, pares, got){
+  const want=new Set((pares||[]).map(p=>p.sourceRow)), g=got||{ estado:'pend' };
+  const cant=n=>/¿|confirma la cantidad|cantidad/i.test(n);
+  return (rows||[]).map(x=>{
+    if(!want.has(x.sourceRow)) return x;
+    const y=g.estado==='ok' && g.rows && g.rows.get(x.sourceRow);
+    if(y){ const ns=(y.notes||[]); return Object.assign({}, x, { piezas:y.piezas, quantityOk:y.quantityOk===true, notes:ns.filter(cant).concat(ns.filter(n=>!cant(n))),
+      packKind:y.packKind??null, packSize:y.packSize??null, retoolUnit:y.retoolUnit??null, facturaImprime:y.facturaImprime??null, recalculada:true }); }
+    const msg=g.estado==='pend' ? 'Revisando la cantidad con el producto de Masterview' : 'No se pudo revisar la cantidad con el producto de Masterview: confírmala';
+    return Object.assign({}, x, { quantityOk:false, notes:[msg].concat(x.notes||[]) });
+  });
+}
 /* FACTURA-PURE:END */
 
 /* ════════════════════════════════════════════════════════════════════════════════════
@@ -5774,6 +5800,7 @@ async function irStub(b){
   if(b.action==='list') return { reads:IR_STUB.rec?[Object.assign({ read_id:'stub-list', status:'done', error:null, invoice_date:todayStr(), external_ref:null, purpose:'captura',
     created_at:new Date(Date.now()-3600e3).toISOString(), scanned_by:'Auxiliar de prueba' }, IR_STUB.rec)]:[] };
   if(b.action==='photos') return { photos:[{ page:1, url:'icon-512.png' }] };
+  if(b.action==='recalcular') return { rows:((IR_STUB.rec && IR_STUB.rec.rows)||[]).filter(x=>b.picks.some(p=>p.sourceRow===x.sourceRow)) };
   if(b.action==='fotosProblemas') return await (await fetch('fixtures/fotos_problemas.json',{cache:'no-store'})).json(); // missing → «Todavía no disponible»
 }
 
@@ -6119,7 +6146,29 @@ function facFotosDe(r){
   const s=facSel(r), f=facFacturas(r); if(!f || !s.ok || !s.sel.length) return null;
   return f.grupos.every(g=>s.sel.includes(g.foto)) ? null : s.sel.slice().sort((a,b)=>a-b);
 }
-function facFilas(r){ return facFilasDe(r, facFotosDe(r)); }
+function facFilas(r){ return facRecalc(r, facFilasDe(r, facFotosDe(r))); }
+// facRecalcPares/Aplicar glue: one recalcular call per read + set of (row, SKU) pairs, cached on FACV; a finished call re-renders.
+// Modo prueba keeps the rows as read. FACV.recalcUlt says whether the rows being compared are still waiting.
+function facRecalc(r, base){
+  if(!FACV || DEMO){ if(FACV) FACV.recalcUlt=null; return base; }
+  const I=FACV.info, lineas=facComparar({ lines:FACV.lines||[], todas:I.lineas_todas||[], rows:base, picks:FACV.picks }).lineas;
+  const pares=facRecalcPares(base, lineas, k=>{ const l=(FACV.lines||[]).find(x=>x.sku_key===k); return l ? (skuCalii(l.barcode, l.producto, I.hub) || (l.nuevo && l.nuevo.sku) || '') : ''; });
+  if(!pares.length){ FACV.recalcUlt=null; return base; }
+  const key=r.read_id+'|'+pares.map(p=>p.sourceRow+':'+p.sku).join(','), st=FACV.recalc||(FACV.recalc={});
+  if(!st[key]) facRecalcPedir(r, key, pares.filter(p=>p.sku));
+  FACV.recalcUlt={ read:r.read_id, estado:st[key].estado };
+  return facRecalcAplicar(base, pares, st[key]);
+}
+function facRecalcPedir(r, key, pares){
+  const V=FACV, st=V.recalc;
+  if(!pares.length){ st[key]={ estado:'error' }; return; }
+  st[key]={ estado:'pend' };
+  irPost({ action:'recalcular', sessionId:V.info.session_id, readId:r.read_id, picks:pares })
+    .then(j=>{ st[key]={ estado:'ok', rows:new Map(((j && j.rows)||[]).map(x=>[x.sourceRow, x])) }; })
+    .catch(e=>{ console.warn('Invoice Reader recalcular', e && e.message); st[key]={ estado:'error' }; })
+    .then(()=>{ if(FACV===V) facBoxRender(); });
+}
+const facRecalcPend=r=>!!(FACV && FACV.recalcUlt && FACV.recalcUlt.read===r.read_id && FACV.recalcUlt.estado==='pend');
 function facFactura(foto){ const s=FACV.fact; if(!s) return; s.sel=s.sel.includes(foto)?s.sel.filter(x=>x!==foto):s.sel.concat(foto); facBoxRender(); }
 function facFacturasOk(){ const s=FACV.fact; if(!s || !s.sel.length) return; s.ok=true; FACV.picks={}; FACV.compStart=0; facBoxRender(); }
 // Saved review of a read with two folios: ask again which ones count
@@ -6145,7 +6194,8 @@ function facAutoGuardar(){
   if(facAvisos(r) && !FACV.ack) return;
   if(FACV.saved && FACV.saved.detalle && FACV.saved.detalle.read_id===r.read_id && !FACV.cambiando) return;
   if(facComparando()) return;
-  const c=facCmp(r); if(c.no_identificados.length || c.dudas.length || (c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) || (Object.keys(FACV.picks).length && !FACV.recomparar)) return;
+  const c=facCmp(r); if(facRecalcPend(r)) return;
+  if(c.no_identificados.length || c.dudas.length || (c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) || (Object.keys(FACV.picks).length && !FACV.recomparar)) return;
   facGuardar(r, c);
 }
 // «Comparando…» stays up at least FAC_COMP_MS, so the receptor sees the reception being checked against the invoice
@@ -6302,7 +6352,7 @@ function facBoxInner(){
       +pend.map(x=>facIdHtml(x, r, c)).join('')
       +(n?hQ:'')+dud.map(facDudaHtml).join('')
       +reps.map(facRepHtml).join('')
-      +`<button class="btn btn-primary btn-block fid-save" ${faltan||qf||reps.length||FACV.saving?'disabled':''} onclick="facGuardarPicks()">${faltan?(faltan===1?'Falta 1 por elegir':`Faltan ${faltan} por elegir`):qf?(qf===1?'Falta 1 cantidad':`Faltan ${qf} cantidades`):reps.length?'Revisa el producto repetido':INI_?'Comparar contra la orden':'Guardar revisión de la factura'}</button>`+facOtraFotoHtml(sid)+volver;
+      +`<button class="btn btn-primary btn-block fid-save" ${faltan||qf||reps.length||FACV.saving||facRecalcPend(r)?'disabled':''} onclick="facGuardarPicks()">${facRecalcPend(r)?'Revisando cantidades…':faltan?(faltan===1?'Falta 1 por elegir':`Faltan ${faltan} por elegir`):qf?(qf===1?'Falta 1 cantidad':`Faltan ${qf} cantidades`):reps.length?'Revisa el producto repetido':INI_?'Comparar contra la orden':'Guardar revisión de la factura'}</button>`+facOtraFotoHtml(sid)+volver;
   }
   if(st==='leyendo' && !FACV.recomparar) return h+facLoaderHtml('Leyendo la factura…', INI_?'Unos 15 segundos. Después se compara contra la OC.':'Unos 15 segundos. Después se compara contra la recepción.')+facOtraFotoHtml(sid)+volver;
   if(st==='fallo' && !FACV.recomparar && !FACV.verLista){
@@ -6401,7 +6451,7 @@ function facElegirMandar(row, v){
     irPost(body).catch(e=>{ if(env[k]===body.sku) delete env[k]; console.warn('Invoice Reader elegir', e && e.message); });
   }catch(e){ console.warn('Invoice Reader elegir', e && e.message); }
 }
-function facGuardarPicks(){ const r=facLectura(); if(!r) return; const c=facCmp(r); if(c.no_identificados.length || c.dudas.length || facRepPend(r, c).length) return; facGuardar(r, c); }
+function facGuardarPicks(){ const r=facLectura(); if(!r) return; const c=facCmp(r); if(facRecalcPend(r) || c.no_identificados.length || c.dudas.length || facRepPend(r, c).length) return; facGuardar(r, c); }
 function facCambiar(){ FACV.cambiando=true; FACV.elegida=null; FACV.picks={}; FACV.ack=false; FACV.lista=null; FACV.manual=false; FACV.recomparar=null; FACV.compStart=0; FACV.fact=null; FACV.verLista=false; facBoxRender(); }
 function facManual(){ FACV.manual=true; FACV.motivo=''; facBoxRender(); }
 const FAC_MOTIVOS=['No trajo factura','La factura no se puede leer','Otro'];

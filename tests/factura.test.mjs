@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -243,6 +243,36 @@ test('FDR: facturado − recibido, whatever the reason', () => {
     const o = fdrPartes(x(f, p, rec), rj); assert.equal(o.rechazo + o.no_llego + o.de_mas, f - rec);
   }
   assert.deepEqual(fdrPartes({ revisar: 'kg', facturado: 4 }, 1), { rechazo: 1, no_llego: 0, de_mas: 0, a_mano: true });
+});
+
+test('quantity re-checked with the picked product (CH Guadalupe D&D Carlos V 2026-12-09)', () => {
+  // OC 10 Pz; the invoice row «DULCE CARLOS V SIN AZUCAR 10/17GR» Pza 1, code 07-0199 not in Masterview: no product, «sure» 1.
+  const lines = [{ sku_key: '7501058617736', barcode: '7501058617736', producto: 'Chocolate con leche sin azúcar Carlos V 17g', kgpz: 'Pz', esperado: 10 },
+    { sku_key: '7501058638083', barcode: '7501058638083', producto: 'Chocolate con leche original Carlos V 18g', kgpz: 'Pz', esperado: 176 }];
+  const row = { sourceRow: 38, matchKeys: ['70199'], piezas: 1, confident: false, quantityOk: true, printedCodes: [{ value: '07-0199' }], candidates: [], notes: ['elegir producto (sin código coincidente)'] };
+  const sure = { sourceRow: 40, matchKeys: ['7501058638083'], piezas: 176, confident: true, quantityOk: true, printedCodes: [{ value: '7501058638083' }], candidates: [], notes: [] };
+  const picks = { 38: '7501058617736' };
+  // Before: the pick took the read's «sure» 1 → 9 short.
+  let c = facComparar({ lines, rows: [row, sure], picks });
+  assert.deepEqual([c.lineas[0].facturado, c.dudas.length], [1, 0]);
+  // Only the unsure-product row is sent, with the line's SKU Calii; the sure row isn't.
+  const pares = facRecalcPares([row, sure], c.lineas, k => k === '7501058617736' ? 'TLC308' : 'WUO233');
+  assert.deepEqual(pares, [{ sourceRow: 38, sku: 'TLC308' }]);
+  // Waiting or failed: unsure, never the read's 1.
+  for (const estado of ['pend', 'error']) {
+    c = facComparar({ lines, rows: facRecalcAplicar([row, sure], pares, { estado }), picks });
+    assert.deepEqual([c.lineas[0].revisar, c.dudas.map(d => d.sourceRow)], ['cantidad', [38]]);
+  }
+  // Invoice Reader's answer: «¿1 piezas o 1 caja de 10 (= 10 pz)?» → the OC's 10 settles it.
+  const got = { estado: 'ok', rows: new Map([[38, { sourceRow: 38, piezas: 1, quantityOk: false, retoolUnit: 'pieza', packKind: null,
+    notes: ['elegir producto (sin código coincidente)', 'la factura dice 10 por unidad: ¿1 piezas o 1 caja de 10 (= 10 pz)?; el catálogo compra por caja de 10'] }]]) };
+  const rows = facRecalcAplicar([row, sure], pares, got);
+  assert.match(rows[0].notes[0], /caja de 10/);
+  assert.equal(rows[1], sure);
+  c = facComparar({ lines, rows, picks });
+  assert.deepEqual([c.lineas[0].facturado, c.lineas[0].cantidad_oc, c.dudas.length], [10, true, 0]);
+  // A line with no SKU Calii can't be re-checked: sent without it, the row stays unsure.
+  assert.deepEqual(facRecalcPares([row], c.lineas, () => ''), [{ sourceRow: 38, sku: '' }]);
 });
 
 test('unsure quantity (Avícola, Bachoco Huevo 2026-11-25): the OC settles it, else the auxiliar does', () => {

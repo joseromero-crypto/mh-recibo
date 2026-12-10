@@ -239,6 +239,16 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   sends recepción `elegir {sessionId, readId, sourceRow, sku = SKU Calii}` (`facElegirMandar`, fire-and-forget, errors only
   to the console; `facElegirBody` in FACTURA-PURE decides: never «No está en la orden», no SKU, a sure row's own product, or
   the same SKU again for that row). Only a suggestion for the next read there. Off in Modo prueba and on localhost.
+  **Quantity re-checked with the product (2026-12-10, Jose: once connected to Retool, what the app says is what happens).**
+  A row Invoice Reader wasn't sure of the product (`confident` false) got its quantity with no product, so nothing checked
+  it against Masterview's caja (CH Guadalupe D&D 2026-12-09: «CARLOS V SIN AZUCAR 10/17GR» Pza 1 came out a sure 1, a box
+  of 10 arrived, OC 10; the receptor typed 10 into Retool from a note). `facFilas` now overlays every such row that is tied
+  to an OC line (its code or a pick) with Invoice Reader's recepción `recalcular {sessionId, readId, picks:[{sourceRow, sku}]}`
+  answer (the read re-matched with those products: piezas, quantityOk, notes (quantity question first), pack fields). Pure
+  part in FACTURA-PURE (`facRecalcPares`, `facRecalcAplicar`); glue `facRecalc`/`facRecalcPedir`, one call per read + set
+  of pairs, cached in `FACV.recalc`. While waiting, with no SKU Calii for the line, or on an error, those rows are
+  `quantityOk` false (asked, or settled by the OC); auto-save and «Guardar» wait («Revisando cantidades…»). The answer's
+  «(= N pz)» lets the OC settle it (Carlos V: 10). Off in Modo prueba; the localhost stub returns the rows as read.
 - Repeated pick (2026-11-25): `facRepetidos` finds an OC line where a hand pick joined invoice rows with different codes;
   the picks screen shows both rows and won't save until the pick changes or «Sí, son el mismo producto» (`FACV.repOk`, per
   read and set of rows). A warning, not a ban: one product can come under two codes. Automatic re-comparisons never ask.
