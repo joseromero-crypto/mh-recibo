@@ -5490,10 +5490,11 @@ function packPedido(esperado, n, en){
   return { P:null, n, en:null, pregunta:true, falta:true };
 }
 // The OC's «Cajas» column on an N-pack line (Jose, 2026-12-11; Arca Ciel 600ml 6-pack written 108 on 20 Nov, 16 on 30 Nov):
-// Cajas = Pedido → the OC counts paquetes; Pedido = Cajas × N → it counts piezas. Anything else (or no Cajas) → null.
+// Cajas = Pedido → the OC counts paquetes. Pedido = Cajas × N settles nothing: for most suppliers Cajas is their shipping
+// case (Yakult 240 / 24, Dove 180 / 15), so a case of N packs would read as piezas. Anything but Cajas = Pedido → null.
 function packEnCajas(cajas, oc, n){
   cajas=Number(cajas); oc=Number(oc); if(!(cajas>0) || !(n>1) || !(oc>0)) return null;
-  if(cajas===oc) return 'paquetes'; if(cajas*n===oc) return 'piezas'; return null;
+  return cajas===oc ? 'paquetes' : null;
 }
 // Which reading of an ambiguous OC number (a multiple of N) a quantity in paquetes (billed or arrived) supports: the nearer,
 // by ratio, of oc/N (written in piezas) and oc (written in paquetes). exacto = the quantity is one of them. null for 0.
@@ -7850,11 +7851,11 @@ function demoGenerar(){
     const ls=[P('7501055300785','Refresco Coca Cola Original 355ml (12-pack)',36,'1192'), P('7509990000417','Leche entera Prueba 1L (4 Pack)',61,'AL61'),
       P('7501055354900','Refresco original vidrio Coca Cola 235ml (12-pack)',24,'2442'), P('7509990000189','Huevo blanco Prueba caja 18pz',4,'HU18'),
       P('7501055300075','Refresco lata Coca Cola 355ml',24,'59'), P('7509990000622','Agua mineral Prueba 355ml (6-pack)',12,'AG06'),
-      // Cajas (2026-12-11): Pedido 18 written in bottles, Cajas 3 → 3 paquetes without asking (Arca Ciel 600ml 6-pack)
-      Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:3 })];
+      // Cajas (2026-12-11): Pedido 18, Cajas 18 → 18 paquetes without asking (Arca Ciel 600ml 6-pack)
+      Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:18 })];
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
     const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', facturaImprime:k&&k>1?n*k:null });
-    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 3)];
+    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 18)];
     // A second invoice (another order's) photographed with this one: 24 more cans on photo 2 (Cumbres, Qualtia 2026-11-24)
     rows.forEach(x=>x.photo=1); rows.push(Object.assign(invRow(6, ls[4], 24, pk(24,0)), { photo:2 }));
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-refrescos', rec:{ supplier:prov, printed_supplier:'REFRESCOS PRUEBA SA DE CV', reference:'R-'+int(10000,99999)+' / R-'+int(10000,99999), totals_ok:true, warnings:[], rows } });
@@ -7863,13 +7864,13 @@ function demoGenerar(){
       it({ code:ls[2].codigo, producto:ls[2].producto },{ llego:1, tipo:'menos', nota:'Llegó 1 paquete' }),
       it({ code:ls[3].codigo, producto:ls[3].producto },{ llego:4, tipo:'ok' }), it({ code:ls[4].codigo, producto:ls[4].producto },{ llego:24, tipo:'ok' }),
       it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes' }),
-      it({ code:ls[6].codigo, producto:ls[6].producto },{ llego:3, tipo:'ok', nota:'3 paquetes' })];
+      it({ code:ls[6].codigo, producto:ls[6].producto },{ llego:18, tipo:'ok', nota:'18 paquetes' })];
     const espera=[`${ls[0].producto}: OC 36, la factura cobra 3 paquetes → Factura 3 paquetes (la factura imprime 36), sin pregunta; Completo → la factura no cobra nada de más`,
       `${ls[1].producto}: 61 paquetes, sin pregunta (nunca «= piezas»)`,
       `${ls[2].producto}: 2 paquetes por la factura → Faltante: 1 paquete (solo se escribe en paquetes) → la factura cobra 1 paquete que no llegó`,
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
-      `${ls[6].producto}: OC 18 con Cajas 3 → Pedido 3 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
+      `${ls[6].producto}: OC 18 con Cajas 18 → Pedido 18 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
   }

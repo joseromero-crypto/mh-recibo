@@ -53,11 +53,11 @@ test('packPedido: a multiple of N needs an answer; it sets P in paquetes', () =>
 
 test('packEnCajas: the OC\'s Cajas column settles a multiple of N (Arca Ciel 600ml 6-pack)', () => {
   assert.equal(packEnCajas(16, 16, 6), 'paquetes');   // 30 Nov Contry: Pedido 16, Cajas 16
-  assert.equal(packEnCajas(18, 108, 6), 'piezas');    // 20 Nov Contry: Pedido 108 written in bottles
-  assert.equal(packEnCajas(9, 108, 6), null);         // neither reading: left to the invoice / what arrived
+  assert.equal(packEnCajas(18, 108, 6), null);        // Cajas × N: could be a shipping case of 6 packs, not settled
+  assert.equal(packEnCajas(24, 240, 5), null);        // Yakult: Cajas = shipping case of 10
   assert.equal(packEnCajas(null, 108, 6), null);      // no Cajas (older envío, column missing)
   assert.equal(packEnCajas(5, 5, 0), null);           // not a pack line
-  assert.deepEqual(packPedido(108, 6, packEnCajas(18, 108, 6)).P, 18);
+  assert.deepEqual(packPedido(96, 6, packEnCajas(96, 96, 6)).P, 96);
 });
 
 test('packEnDe: the invoice or what arrived settles an ambiguous OC number, never a question about the order', () => {
