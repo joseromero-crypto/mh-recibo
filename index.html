@@ -1838,10 +1838,12 @@ function pdBuildEnvio({ slug, prov, area, ocs, d, session_id, session_fecha, rec
       // (pdCadRecibo). caducidad_oc keeps the bridge's date.
       const cad=pdCadRecibo(l.caducidad_min, o.fecha_entrega, session_fecha||fecha);
       const x=by.get(sku_key);
-      if(x){ x.esperado=round2(x.esperado+Number(l.pedido)); if(cad>(x.caducidad_min||'')){ x.caducidad_min=cad; x.caducidad_oc=l.caducidad_min||undefined; } if(l.nuevo && !x.nuevo) x.nuevo=l.nuevo; continue; }
+      // cajas: the OC's «Cajas» column (bridge 2026-12-11); summed like Pedido, null once any line lacks it
+      const cj=Number(l.cajas)>0?Number(l.cajas):null;
+      if(x){ x.esperado=round2(x.esperado+Number(l.pedido)); x.cajas=x.cajas!=null&&cj!=null?round2(x.cajas+cj):null; if(cad>(x.caducidad_min||'')){ x.caducidad_min=cad; x.caducidad_oc=l.caducidad_min||undefined; } if(l.nuevo && !x.nuevo) x.nuevo=l.nuevo; continue; }
       // nuevo {sku, estatus}: the line is in «Productos Nuevos Calii 2026» (bridge, 2026-12-08)
       by.set(sku_key, { rowIndex:by.size, producto:l.producto, barcode, sku_key, kgpz:normKgPz(l.kgpz), esperado:round2(Number(l.pedido)),
-        vida_dias:null, caducidad_min:cad, caducidad_oc:(cad && l.caducidad_min)||undefined, temp:String(l.temp||''), sku_marca:l.sku_marca||'', categoria:'', nuevo:l.nuevo||undefined });
+        vida_dias:null, caducidad_min:cad, caducidad_oc:(cad && l.caducidad_min)||undefined, temp:String(l.temp||''), sku_marca:l.sku_marca||'', categoria:'', nuevo:l.nuevo||undefined, cajas:cj });
     }
     const lines=[...by.values()];
     const catalogo=(d.catalogo||[]).filter(c=>!by.has(skuKeyOf(cleanBC(c.codigo), c.producto))).map(c=>[c.producto, cleanBC(c.codigo), normKgPz(c.kgpz), null]);
@@ -3533,7 +3535,7 @@ function pdBRows(){
     // OC number is a multiple of N, while it's known whether that number was paquetes or piezas)
     const valid=!!(d && PD_MARCA[d.marca] && round2(Number(d.pedido))===round2(l.esperado) && !pk.falta && round2(d.objetivo!=null?Number(d.objetivo):P)===round2(T));
     const r={ sku:l.sku_key, producto:l.producto, barcode:l.barcode, kgpz:l.kgpz, pedido:P, cad:l.caducidad_min||'', temp:l.temp||'', rowIndex:l.rowIndex,
-      pack:pk.n, pedidoOc:l.esperado, nuevo:!!l.nuevo, pedidoEn:pk.en, packPregunta:pk.pregunta, packFalta:pk.falta, packFuente:pk.fuente, packDudoso:pk.falta || (pk.pregunta && !pk.exacto) || undefined,
+      pack:pk.n, pedidoOc:l.esperado, cajasOc:l.cajas, nuevo:!!l.nuevo, pedidoEn:pk.en, packPregunta:pk.pregunta, packFalta:pk.falta, packFuente:pk.fuente, packDudoso:pk.falta || (pk.pregunta && !pk.exacto) || undefined,
       pns:false, rec:0, count:0, exc:0, excFlag:false, gap:0, rech:0, motivo:'', falt:0, ack:valid?e:null, marca:valid?d.marca:null,
       cambio:!!(d && PD_MARCA[d.marca] && !valid && !pk.falta), pend:!valid, dif:false, estado:'Por revisar',
       facPrimero:!!fm, obj:T, fac:o.fac, deMas:o.de_mas||0, nofac:!!o.nofac, revisarFac:o.revisar||null, faltFis:0, sinFac:false, autoNofac:false };
@@ -3604,6 +3606,7 @@ function pdPackFactura(l, n){ const fm=pdFacMapa(), x=fm && fm.get(l.sku_key); r
 function pdPackInfo(l){
   const n=packN(l.producto, l.kgpz), ans=n?pdPackAnswer(l):null, i=packPedido(l.esperado, n, ans&&ans.en);
   i.fuente=ans?ans.fuente:null; i.exacto=ans?ans.exacto!==false:true;
+  if(i.falta){ const cx=packEnCajas(l.cajas, l.esperado, n); if(cx) Object.assign(i, packPedido(l.esperado, n, cx), { fuente:'cajas', exacto:true }); }
   if(i.falta){ const fx=pdPackFactura(l, n); if(fx) Object.assign(i, packPedido(l.esperado, n, fx.en), { fuente:'factura', exacto:fx.exacto }); }
   if(i.falta){ const g=packPedido(l.esperado, n, pdPackHeredado()||'piezas'); i.P=g.P; i.en=g.en; }
   return i;
@@ -4201,7 +4204,7 @@ function pdLineasTodas(rows){
     excedente:r.exc||(r.excFlag?true:undefined), rechazadas:r.rech||undefined, motivo:r.rech?(r.motivo||undefined):undefined,
     faltante:r.falt||undefined, no_solicitado:r.pns||undefined,
     // pack line: quantities above are paquetes; pedido_oc = the OC's number when it differs (written in piezas)
-    pack_n:r.pack||undefined, pedido_en:r.pack?r.pedidoEn||undefined:undefined, pedido_oc:r.pack&&r.pedidoOc!==r.pedido?r.pedidoOc:undefined,
+    pack_n:r.pack||undefined, cajas_oc:r.pack&&r.cajasOc||undefined, pedido_en:r.pack?r.pedidoEn||undefined:undefined, pedido_oc:r.pack&&r.pedidoOc!==r.pedido?r.pedidoOc:undefined,
     pack_pregunta:r.pack&&r.packPregunta||undefined, pack_fuente:r.pack&&r.packPregunta&&r.packFuente||undefined, pack_dudoso:r.packDudoso||undefined }));
 }
 function pdCerrarDetalle(rows, path, receptores, cambioIgnorado){
@@ -5485,6 +5488,12 @@ function packPedido(esperado, n, en){
   if(en==='piezas') return { P:oc/n, n, en, pregunta:true, falta:false };
   if(en==='paquetes') return { P:oc, n, en, pregunta:true, falta:false };
   return { P:null, n, en:null, pregunta:true, falta:true };
+}
+// The OC's «Cajas» column on an N-pack line (Jose, 2026-12-11; Arca Ciel 600ml 6-pack written 108 on 20 Nov, 16 on 30 Nov):
+// Cajas = Pedido → the OC counts paquetes; Pedido = Cajas × N → it counts piezas. Anything else (or no Cajas) → null.
+function packEnCajas(cajas, oc, n){
+  cajas=Number(cajas); oc=Number(oc); if(!(cajas>0) || !(n>1) || !(oc>0)) return null;
+  if(cajas===oc) return 'paquetes'; if(cajas*n===oc) return 'piezas'; return null;
 }
 // Which reading of an ambiguous OC number (a multiple of N) a quantity in paquetes (billed or arrived) supports: the nearer,
 // by ratio, of oc/N (written in piezas) and oc (written in paquetes). exacto = the quantity is one of them. null for 0.
@@ -7840,10 +7849,12 @@ function demoGenerar(){
     const P=(codigo, producto, pedido, sm)=>linea({ code:codigo, producto }, 0, { sku_marca:sm, pedido, temp:'Ambiente' });
     const ls=[P('7501055300785','Refresco Coca Cola Original 355ml (12-pack)',36,'1192'), P('7509990000417','Leche entera Prueba 1L (4 Pack)',61,'AL61'),
       P('7501055354900','Refresco original vidrio Coca Cola 235ml (12-pack)',24,'2442'), P('7509990000189','Huevo blanco Prueba caja 18pz',4,'HU18'),
-      P('7501055300075','Refresco lata Coca Cola 355ml',24,'59'), P('7509990000622','Agua mineral Prueba 355ml (6-pack)',12,'AG06')];
+      P('7501055300075','Refresco lata Coca Cola 355ml',24,'59'), P('7509990000622','Agua mineral Prueba 355ml (6-pack)',12,'AG06'),
+      // Cajas (2026-12-11): Pedido 18 written in bottles, Cajas 3 → 3 paquetes without asking (Arca Ciel 600ml 6-pack)
+      Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:3 })];
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
     const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', facturaImprime:k&&k>1?n*k:null });
-    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0))];
+    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 3)];
     // A second invoice (another order's) photographed with this one: 24 more cans on photo 2 (Cumbres, Qualtia 2026-11-24)
     rows.forEach(x=>x.photo=1); rows.push(Object.assign(invRow(6, ls[4], 24, pk(24,0)), { photo:2 }));
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-refrescos', rec:{ supplier:prov, printed_supplier:'REFRESCOS PRUEBA SA DE CV', reference:'R-'+int(10000,99999)+' / R-'+int(10000,99999), totals_ok:true, warnings:[], rows } });
@@ -7851,12 +7862,14 @@ function demoGenerar(){
       it({ code:ls[1].codigo, producto:ls[1].producto },{ llego:61, tipo:'ok', nota:'61 paquetes' }),
       it({ code:ls[2].codigo, producto:ls[2].producto },{ llego:1, tipo:'menos', nota:'Llegó 1 paquete' }),
       it({ code:ls[3].codigo, producto:ls[3].producto },{ llego:4, tipo:'ok' }), it({ code:ls[4].codigo, producto:ls[4].producto },{ llego:24, tipo:'ok' }),
-      it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes' })];
+      it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes' }),
+      it({ code:ls[6].codigo, producto:ls[6].producto },{ llego:3, tipo:'ok', nota:'3 paquetes' })];
     const espera=[`${ls[0].producto}: OC 36, la factura cobra 3 paquetes → Factura 3 paquetes (la factura imprime 36), sin pregunta; Completo → la factura no cobra nada de más`,
       `${ls[1].producto}: 61 paquetes, sin pregunta (nunca «= piezas»)`,
       `${ls[2].producto}: 2 paquetes por la factura → Faltante: 1 paquete (solo se escribe en paquetes) → la factura cobra 1 paquete que no llegó`,
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
+      `${ls[6].producto}: OC 18 con Cajas 3 → Pedido 3 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
   }

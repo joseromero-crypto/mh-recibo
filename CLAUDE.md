@@ -316,6 +316,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   nobody settled (off the invoice): the corrected count decides paquetes vs piezas (`rvCorrGuardar`; Contry Alpura, 2026-11-24). Tests: `node tests/pack.test.mjs`
   (San Nicolás replay from gitignored `fixtures/arca-2026-11-20-*.json`); Modo prueba «Refrescos Prueba».
 
+- **Cajas de la OC (2026-12-11, Jose; Arca Ciel 600ml 6-pack: Pedido 108 on 20 Nov, 16 on 30 Nov)** — the bridge now copies
+  «Base datos Compras» «Cajas» onto each order line (`cajas`, left out when blank/0); `pdBuildEnvio` keeps it on the envío
+  line (summed across OCs, null once one lacks it). On an N-pack line whose Pedido is a multiple of N, `packEnCajas`
+  (FACTURA-PURE) settles it before the invoice: Cajas = Pedido → paquetes, Pedido = Cajas × N → piezas (`pack_fuente:'cajas'`,
+  no «¿Qué llegó?»); anything else falls through as before. `lineas_todas` adds `cajas_oc`. Jose pastes
+  `proveedor/apps-script.gs` and deploys a new version; until then no line has `cajas`. Modo prueba: «Refrescos Prueba» line 7.
 - **Un paquete = una pieza (2026-12-08, Jose; Sigma at Cumbres 2026-12-05: Flan Yoplait 2-pack, 5 received and entered as 5,
   flagged «10 vs 5» by the entradas check)** — every number recorded, shown or compared is in Retool units: a pack is one piece.
   Never pack × N: `pkNota` is empty, `pkH`/`pkPlano` = `pkTxt`, «¿Cuántos paquetes llegaron?» offers «3 paquetes» | «36

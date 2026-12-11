@@ -411,6 +411,9 @@ function parsearHub_(slug, ctx) {
       producto: producto,
       kgpz: /^kg/i.test(txt_(r.v[C.ud])) ? 'Kg' : 'Pz',
       pedido: pedido,
+      // Cajas (2026-12-11, Jose): on an N-pack line it tells how Pedido was written. Cajas = Pedido → paquetes;
+      // Pedido = Cajas × N → piezas (Arca Ciel 600ml 6-pack: Pedido 108). Blank / 0 / no column → left out.
+      cajas: C.cajas != null && num_(r.v[C.cajas]) > 0 ? num_(r.v[C.cajas]) : undefined,
       caducidad_min: vida ? addDays_(fecha, vida) : '',
       temp: tempDe[codigo] || tempDe['n:' + provKey_(producto)] || (nv && nv.t) || '',
       nuevo: nv ? { sku: nv.s, estatus: nv.e } : undefined,

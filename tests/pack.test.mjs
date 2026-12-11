@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { packOf, packN, packPedido, packDePiezas, packEnDe, facComparar, facInicio, facObjetivo, facCierre } =
-  new Function(block + '\nreturn { packOf, packN, packPedido, packDePiezas, packEnDe, facComparar, facInicio, facObjetivo, facCierre };')();
+const { packOf, packN, packPedido, packDePiezas, packEnDe, packEnCajas, facComparar, facInicio, facObjetivo, facCierre } =
+  new Function(block + '\nreturn { packOf, packN, packPedido, packDePiezas, packEnDe, packEnCajas, facComparar, facInicio, facObjetivo, facCierre };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -49,6 +49,15 @@ test('packPedido: a multiple of N needs an answer; it sets P in paquetes', () =>
   assert.equal(packPedido(36, 12, 'piezas').P, 3);
   assert.equal(packPedido(36, 12, 'paquetes').P, 36);
   assert.equal(packPedido(72, 12, 'piezas').P, 6);
+});
+
+test('packEnCajas: the OC\'s Cajas column settles a multiple of N (Arca Ciel 600ml 6-pack)', () => {
+  assert.equal(packEnCajas(16, 16, 6), 'paquetes');   // 30 Nov Contry: Pedido 16, Cajas 16
+  assert.equal(packEnCajas(18, 108, 6), 'piezas');    // 20 Nov Contry: Pedido 108 written in bottles
+  assert.equal(packEnCajas(9, 108, 6), null);         // neither reading: left to the invoice / what arrived
+  assert.equal(packEnCajas(null, 108, 6), null);      // no Cajas (older envío, column missing)
+  assert.equal(packEnCajas(5, 5, 0), null);           // not a pack line
+  assert.deepEqual(packPedido(108, 6, packEnCajas(18, 108, 6)).P, 18);
 });
 
 test('packEnDe: the invoice or what arrived settles an ambiguous OC number, never a question about the order', () => {
