@@ -3846,13 +3846,16 @@ function pdBUnidad(pz){ if(!S.pdForm) return; S.pdForm.pz=!!pz; pdBKeepInput(pdB
 function pdMarcar(sku, marca, extra){
   const l=S.lines.get(sku); if(!l) return;
   const ci=S.pdCod && S.pdCod.sku===sku && S.pdCod.ci, pk=pdPackInfo(l);
+  // How the line was reached (2026-12-11, Jose: are hubs scanning or tapping the list?): escaneo | nombre | nombre_tras_escaneo
+  // (scan → «¿No es este producto?») | lista (Pendientes / Todos) | cierre (closing pop-up). Read by nobody yet.
+  const via=pdFinOn()?'cierre':S.pdVia && S.pdVia.sku===sku && S.pdFoco===sku?S.pdVia.via:'lista';
   // Pack line: quantities are paquetes; pedido stays the OC's own number, pedido_ret is it in paquetes
   const pkd=pk.n && !pk.falta ? { pack_n:pk.n, pedido_en:pk.en, pedido_ret:pk.P, pack_pregunta:pk.pregunta||undefined,
     pack_fuente:pk.pregunta?pk.fuente||undefined:undefined, pack_dudoso:pk.pregunta && !pk.exacto || undefined } : {};
   recordEvent(makeEvent('confirmacion', { sku_key:sku, producto:l.producto, cantidad:extra.recibido, metodo:ci?'codigo_incorrecto':'boton',
-    detalle:Object.assign({ marca, pedido:l.esperado, kgpz:l.kgpz }, pkd, pdFacMapa()?{ objetivo:pdObjDe(sku), nofac:!pdFacMapa().has(sku)||undefined }:{}, extra, ci||{}) }));
+    detalle:Object.assign({ marca, pedido:l.esperado, kgpz:l.kgpz, via }, pkd, pdFacMapa()?{ objetivo:pdObjDe(sku), nofac:!pdFacMapa().has(sku)||undefined }:{}, extra, ci||{}) }));
   if(S.pdPackAns) S.pdPackAns.delete(sku);
-  S.pdEdit=null; S.pdForm=null; S.pdFoco=null; S.pdCod=null; S.pdPackRech=null; pdBRerender(); if(screenActive('screen-recibir')) focusScan();
+  S.pdEdit=null; S.pdForm=null; S.pdFoco=null; S.pdVia=null; S.pdCod=null; S.pdPackRech=null; pdBRerender(); if(screenActive('screen-recibir')) focusScan();
   if(screenActive('screen-recibir')) syncServerEvents(); // other phones' answers right away, not at the next 15 s tick
 }
 function pdBGuardar(sku){
@@ -4049,7 +4052,7 @@ function pdBScan(r, code){
   if(r && r.line){
     // A line off the invoice that showed up: open its buttons straight away (received + reported)
     const fm=pdFacMapa(), off=fm && !fm.has(r.line.sku_key) && !pdMarcas().get(r.line.sku_key);
-    vibrate(true); S.pdFoco=r.line.sku_key; S.pdCod={ sku:r.line.sku_key, codigo:code, sistema:r.line }; S.pdEdit=off?r.line.sku_key:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
+    vibrate(true); S.pdFoco=r.line.sku_key; S.pdVia={ sku:r.line.sku_key, via:'escaneo' }; S.pdCod={ sku:r.line.sku_key, codigo:code, sistema:r.line }; S.pdEdit=off?r.line.sku_key:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
     pdBListRender();
     const el=document.querySelector('.pdb-row.foco'); if(el) el.scrollIntoView({ block:'nearest', behavior:'smooth' });
     syncServerEvents(); // another phone may have answered it seconds ago: «Producto ya revisado» shows when it lands
@@ -4086,7 +4089,7 @@ function pdBPick(h, mal, det){
     S.pdCod=null;
   } else S.pdCod=ci ? { sku, ci } : null;
   const fm=h.env && pdFacMapa(), off=fm && !fm.has(sku) && !pdMarcas().get(sku);
-  vibrate(true); S.pdFoco=sku; S.pdEdit=off?sku:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
+  vibrate(true); S.pdFoco=sku; S.pdVia={ sku, via:mal?'nombre_tras_escaneo':'nombre' }; S.pdEdit=off?sku:null; S.pdForm=null; S.pdTab='scan'; document.getElementById('pd-q').value='';
   renderRecibir();
   const el=document.querySelector('.pdb-row.foco'); if(el) el.scrollIntoView({ block:'nearest', behavior:'smooth' });
   if(h.env) syncServerEvents();

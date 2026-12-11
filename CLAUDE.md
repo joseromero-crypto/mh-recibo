@@ -142,6 +142,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   cerrar, report, Slack, Recepciones serve both modes). Scan → `pdBScan` (jump to the line, or flag `no_solicitado`).
   `pdBRenderResumen`; «Copiar lista para el sistema» (`pdCopiarFacturar`). Report Excedente = «Sí». Receptions opened
   before keep the count flow.
+- **`detalle.via` (2026-12-11, Jose)** on every modo botones marca (`pdMarcar`): escaneo | nombre | nombre_tras_escaneo | lista
+  (Pendientes/Todos) | cierre (closing pop-up), from `S.pdVia` set by `pdBScan`/`pdBPick`. Tracking only; after a week, if hubs
+  mostly answer from the list, Pendientes becomes a list with no buttons (like Acomodo's «Faltan»).
 - **Live test fixes (Danone at MH Contry, 2026-11-18)** — modo botones: Recibir keeps Completo / Faltante / Excedente / Rechazo; Resumen («Por revisar», lines never scanned) shows **No llegó** (= faltante 0) + Completo
   big, then Llegaron menos / Excedente / Rechazo; Caducidad mínima is a big `.pdb-cad` row; no input autofocus (pdb-n, pd-q,
   pd-rech-n: the receptor taps the field). A scan not in the order focuses a «No viene en la orden» card with «Siguiente»
