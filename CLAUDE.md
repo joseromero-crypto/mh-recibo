@@ -270,6 +270,21 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   pass `porNombre:false` (`facNombreOn()` = !FACV.recomparar) and never ask. 0 alarms on the real Arca read and IR's
   «Sin coincidencia» rows; abbreviated brands with no common word («CC ZERO») will ask (one tap). Flavors aren't checked.
   Modo prueba: «Lácteos Prueba» line 11 («PRODUCTO DISTINTO PRUEBA 999 ML»).
+- **«No está en la orden» vs «llegó sin facturar» (2026-12-11, Jose; Condesa Fudsend FCIN 4574: «12/5.3oz Zero Sugar Yogurt
+  Peach» / «Blueberry» under supplier codes 1928/1923 were the OC's Chobani durazno / mora azul 0% azúcar 150g; no suggestion,
+  the receptor tapped «No está en la orden» on both, then received both as Completo → each yogurt was «no solicitado» AND
+  «llegó sin facturar»).** Three guards: (1) `facComparar` adds `no_identificados[].parecidas` = name suggestions among OC lines
+  no row bills yet (`facParecido` in FACTURA-PURE: shared words with prefixes, `FAC_EN_ES` English food words, «yoghurt» =
+  «yogurt», sizes with oz → g; score ≥ 2, top 3). Kept apart from `sugeridas` (codes), which `facAjena` reads; the card and the
+  sheet show both (`facIdSug`). (2) «No está en la orden» while the order has lines no row bills (`facSinCobrar`) → the card
+  turns into «¿Seguro que no está en la orden?» listing them (most alike first) to tap, «No, no es ninguno» (`FACV.noOcOk`,
+  per read|row) or Volver (`facNoOcHtml`). (3) Physical check (modo botones, factura primero): answering an unbilled line as
+  arrived (anything but No llegó) while the start's `factura` has `no_solicitados` → `pdMarcar` doesn't save; the line shows
+  «¿Es alguno de estos renglones de la factura?» (`S.pdForm.kind='nooc'`, `pdNoOcHtml`, hand-marked and most alike first, ≤ 6):
+  «Sí, es este» (`pdNoOcEs`) re-compares the same read with that pick (like an order re-read: `recomparar`, back to the invoice
+  step, the line is answered again); «No, es otro producto» (`pdNoOcNo`) saves the answer with `detalle.no_oc_revisado` = rows
+  shown, and that line never asks again. The caller's «✓» toast is muted for that tap (`_toastMute`). Modo prueba: «Lácteos
+  Prueba» EXH-01 / LP-0778 and line 7 (Yakult-like, not billed, arrives).
 - **La factura leyó menos (2026-12-11, Jose).** Factura primero targets min(facturado, OC); when the invoice reads less than
   the OC (`pdFacBajo`), Excedente (and «Otra cantidad» / «paquetes de otro tamaño» above the target) asks «¿Cuántas llegaron en
   total?» (`pdBExcFac`): ≤ invoice = faltante/completo as usual; above → marca excedente `{recibido:min(n,OC), llegaron:n,

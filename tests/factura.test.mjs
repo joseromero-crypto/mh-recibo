@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -373,6 +373,27 @@ test('invoice read less than what arrived (2026-12-11): leyo_menos, never de má
   const y = facCierre({ lineas: [{ sku_key: '111', pedido: 10, facturado: 6, kgpz: 'Pz' }] }, [{ sku_key: '111', pedido: 10, recibido: 8 }]).lineas[0];
   assert.deepEqual([y.no_fisico, y.leyo_menos], [0, 2]);
   assert.equal(facLeyoMenos(6, 12, 10), 4); assert.equal(facLeyoMenos(6, 5, 10), 0);
+});
+
+test('name suggestions among unbilled OC lines (Condesa Fudsend 2026-12-11)', () => {
+  const L = (k, p, q) => ({ sku_key: k, producto: p, esperado: q, kgpz: 'Pz', barcode: k });
+  const oc = [L('818290016935', 'Crema para café vainilla Chobani 710ml', 6), L('851168001039', 'Tahini regular Al Arz 453g', 12),
+    L('818290015365', 'Yoghurt griego 20g proteína mango Chobani 190g', 12), L('818290019097', 'Yoghurt griego durazno 0% azúcar Chobani 150g', 12),
+    L('818290018311', 'Yoghurt griego mora azul 0% azúcar Chobani 150g', 12)];
+  const row = (n, keys, txt, piezas = null, confident = false) => ({ sourceRow: n, matchKeys: keys, piezas, confident, quantityOk: true, printedDescription: txt, printedCodes: keys.map(v => ({ value: v })), candidates: [] });
+  const rows = [row(1, ['818290016935'], 'CREMA VAINILLA', 6, true), row(2, ['818290015365'], 'MANGO', 12, true),
+    row(7, ['1928'], '12/5.3oz Zero Sugar Yogurt Peach'), row(8, ['1923'], '12/5.3 Chobani Zero Yogurt Blueberry')];
+  const c = facComparar({ lines: oc, todas: [], rows });
+  const by = Object.fromEntries(c.no_identificados.map(x => [x.sourceRow, x]));
+  assert.equal(by[7].parecidas[0], '818290019097');   // durazno first: azúcar + yogurt + peach→durazno + 5.3 oz = 150 g
+  assert.equal(by[8].parecidas[0], '818290018311');   // mora azul first
+  for (const x of c.no_identificados) {
+    assert.deepEqual(x.sugeridas, []);                 // codes only: facAjena never sees name likeness
+    assert.ok(!x.parecidas.includes('818290015365'));  // mango is billed by row 2
+    assert.ok(!x.parecidas.includes('851168001039'));  // tahini shares nothing
+  }
+  assert.ok(facParecido('5.3 oz yogurt', 'Yogur 150 g') >= 3);
+  assert.equal(facParecido('EXHIBIDOR PROMOCIONAL', 'Yoghurt griego durazno Chobani 150g'), 0);
 });
 
 console.log(`${n} tests passed`);
