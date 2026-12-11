@@ -259,6 +259,21 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «¿Cuántas piezas cobra la factura?» (`facDudaHtml`: Son n piezas | Son n cajas de c = m piezas | type it). The answer is
   `FACV.picks['q'+sourceRow]` (saved in `detalle.picks`, line `cantidad_mano`); saving waits for every duda. Kg and pack
   lines keep «revisar a mano». Planted in «Lácteos Prueba» (one settled by the case reading, one asked).
+- **Name check on code links (2026-12-11, Jose; accuracy review before the Retool connection).** A row linked to an OC line by
+  code (`hits.length===1` in `facComparar`) whose printed text shares no word with the OC product's name (prefixes count:
+  «DESL» = deslactosada) or prints a size none of the product's sizes match (g and ml alike) goes to the picker instead
+  (`facNombreChoca` in FACTURA-PURE; `no_identificados[].choca {motivo:'palabra'|'tamano', producto}`, that line suggested; card
+  «El código de este renglón es de X, pero la factura dice otro producto / tamaño»). A pick answers it. Automatic re-comparisons
+  pass `porNombre:false` (`facNombreOn()` = !FACV.recomparar) and never ask. 0 alarms on the real Arca read and IR's
+  «Sin coincidencia» rows; abbreviated brands with no common word («CC ZERO») will ask (one tap). Flavors aren't checked.
+  Modo prueba: «Lácteos Prueba» line 11 («PRODUCTO DISTINTO PRUEBA 999 ML»).
+- **La factura leyó menos (2026-12-11, Jose).** Factura primero targets min(facturado, OC); when the invoice reads less than
+  the OC (`pdFacBajo`), Excedente (and «Otra cantidad» / «paquetes de otro tamaño» above the target) asks «¿Cuántas llegaron en
+  total?» (`pdBExcFac`): ≤ invoice = faltante/completo as usual; above → marca excedente `{recibido:min(n,OC), llegaron:n,
+  factura_leyo}`, `pdBRows` sets Recibido = min(llegaron, OC), `exc` = what passes the OC (return list), `facLeyo`; line text and
+  the closing pop-up's «Revisa la factura» block say «La factura leyó n, llegaron m: revisa la factura». Before, Recibido stayed at
+  the invoice's number and ordered pieces were sent back. `facComparar`/`facCierre` add `leyo_menos` (`facLeyoMenos`) and the
+  report's «Revisión factura» says it (`facLineaTxt`); not in `flagged`. Modo prueba: «Lácteos Prueba» line 10 (OC 10, reads 6, 11 arrive).
 - **Cantidad 0 / lectura mala (2026-12-09, CH Guadalupe D&D: 44 of 47 rows read 0 with no flag → line targets 0, the physical
   check expected nothing; Elieth deleted the reception and rescanned).** `facComparar`: a row reading 0 counts as not read
   (`sinQ`): Pz line → duda «La cantidad no se leyó» (never «Son 0 piezas»), Kg/pack → revisar with facturado null. Half or more

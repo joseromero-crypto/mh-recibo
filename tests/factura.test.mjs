@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -101,7 +101,7 @@ const T = (sku_key, pedido, recibido, kgpz = 'Pz') => ({ sku_key, pedido, recibi
 const todas = [T('7500000000011', 10, 6), T('7500000000028', 6, 6), T('7500000000035', 4, 4), T('7500000000042', 2, 1.8, 'Kg'),
   T('7500000000059', 12, 12), T('7500000000066', 12, 12), T('7500000000073', 8, 8), T('name:mantequilla', 5, 0)];
 const R = (sourceRow, matchKeys, piezas, extra = {}) => ({ sourceRow, matchKeys, piezas, confident: true, quantityOk: true, productName: 'P' + sourceRow,
-  printedDescription: 'DESC ' + sourceRow, printedCodes: [], candidates: [], ...extra });
+  printedDescription: '', printedCodes: [], candidates: [], ...extra });
 const rows = [
   R(1, ['1177'], 12),                                   // leading zeros: OC '001177' → billed 12, pedido 10, recibido 6
   R(2, ['7500000000097'], 6, { productName: 'Yoghurt mango 1L' }), // wrong flavor, confident, not on the OC
@@ -345,6 +345,34 @@ test('quantity 0 is a misread, and a read mostly without quantities is bad (CH G
   r = facComparar({ lines: kg, rows: kg.map((l, i) => R(i + 1, l.sku_key, i < 2 ? 0 : l.esperado)) });
   assert.deepEqual([r.lectura_mala, r.lineas[0].revisar, r.lineas[0].facturado], [{ vacias: 2, filas: 4 }, 'kg', null]);
   assert.equal(facComparar({ lines, rows: [R(1, lines[0].sku_key, 0), R(2, lines[1].sku_key, 0), R(3, lines[2].sku_key, 0)] }).lectura_mala, null);
+});
+
+test('name check on a code link (2026-12-11): text naming another product or size asks, a pick answers', () => {
+  const ch = facNombreChoca;
+  // real Arca / Alpura text against the product received: no alarm (g and ml read alike)
+  for (const [t, p] of [['T CH AGUA Mineral 1.50 L NR PET 6', 'Agua mineral Topo Chico 1.5L'], ['ADES FRUTAL MANZAN 946 ML NR TPK 3', 'Leche de soya sabor manzana Ades 946ml'],
+    ['LECHE DESL PQ C4 1L', 'Leche deslactosada Alpura 1L (4 Pack)'], ['YOGHURT BEB FRESA DESL 220G', 'Yoghurt bebible de fresa deslactosado Alpura 220ml'],
+    ['COCA-COLA 2.50 L NR PET 8', 'Refresco Coca Cola 2.5L'], ['', 'Algo'], ['Mantequilla', 'Mantequilla']]) assert.equal(ch(t, p), null, t);
+  assert.equal(ch('COCA-COLA 355 ML NR LAT 24', 'Refresco Coca Cola 235ml (8-Pack)'), 'tamano');
+  assert.equal(ch('FRUTSI UVA 250 ML', 'Jugo de durazno Del Valle 250ml'), 'palabra');
+  const oc = [{ sku_key: '111', producto: 'Refresco Coca Cola 235ml (8-Pack)', esperado: 10 }, { sku_key: '222', producto: 'Refresco Coca Cola 355ml (12-pack)', esperado: 5 }];
+  const rows = [{ sourceRow: 1, matchKeys: ['111'], piezas: 5, confident: true, quantityOk: true, printedDescription: 'COCA-COLA 355 ML NR LAT 24', printedCodes: [], candidates: [] }];
+  const a = facComparar({ lines: oc, todas: [], rows });
+  assert.equal(a.lineas.length, 0); assert.equal(a.no_identificados.length, 1);
+  assert.deepEqual([a.no_identificados[0].sugeridas, a.no_identificados[0].choca.motivo], [['111'], 'tamano']);
+  assert.equal(facComparar({ lines: oc, todas: [], rows, picks: { 1: '222' } }).lineas[0].sku_key, '222');
+  assert.equal(facComparar({ lines: oc, todas: [], rows, picks: { 1: '111' } }).lineas[0].sku_key, '111');
+  assert.equal(facComparar({ lines: oc, todas: [], rows, porNombre: false }).lineas[0].sku_key, '111');   // automatic re-comparison
+});
+
+test('invoice read less than what arrived (2026-12-11): leyo_menos, never de más / no_fisico', () => {
+  const oc = [{ sku_key: '111', producto: 'Galletas 100g', esperado: 10 }];
+  const rows = [{ sourceRow: 1, matchKeys: ['111'], piezas: 6, confident: true, quantityOk: true, printedDescription: '', printedCodes: [], candidates: [] }];
+  const x = facComparar({ lines: oc, todas: [{ sku_key: '111', pedido: 10, recibido: 10 }], rows }).lineas[0];
+  assert.deepEqual([x.facturado, x.de_mas, x.no_fisico, x.leyo_menos], [6, 0, 0, 4]);
+  const y = facCierre({ lineas: [{ sku_key: '111', pedido: 10, facturado: 6, kgpz: 'Pz' }] }, [{ sku_key: '111', pedido: 10, recibido: 8 }]).lineas[0];
+  assert.deepEqual([y.no_fisico, y.leyo_menos], [0, 2]);
+  assert.equal(facLeyoMenos(6, 12, 10), 4); assert.equal(facLeyoMenos(6, 5, 10), 0);
 });
 
 console.log(`${n} tests passed`);
