@@ -324,6 +324,16 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   240/24, Dove 180/15, Escudo 72/3), so a case of N packs would look the same; Arca/FEMSA write Cajas = Pedido. Anything else
   falls through as before. `lineas_todas` adds `cajas_oc`. Jose pastes
   `proveedor/apps-script.gs` and deploys a new version; until then no line has `cajas`. Modo prueba: «Refrescos Prueba» line 7.
+- **Excedente autorizado por compras (2026-12-11, Jose)** — CH Guadalupe only (`EXC_AUT_HUBS`, `excAutOk`: modo botones, not a
+  reposición; test-hub on localhost; Modo prueba only when the hub picked is CH Guadalupe). A small muted link
+  «Excedente autorizado por compras» (`pdBAutLink`, `.exc-aut-link`) under a line answered Excedente that sends something back
+  (Pz flag, or Kg beyond the tolerance, also in the Kg «Ya separé» box). Form (`pdBAutHtml`): the TOTAL that arrived (lo
+  pedido + lo de más, said twice), the typed name of who in compras authorized it (≥ 3 letters), then a confirmation
+  («Se registran n: P pedidas + x de más… Este total es el que se captura en el sistema»). Marca `excedente` with `llegaron`
+  = total and `autorizado {por, extra}`; `pdBRows` → Recibido = total, `excAut`, `autorizo`, estado «Excedente autorizado»,
+  nothing in `pdRegresar` / «Si llegó, también regrésalo». Report: Recibido/Facturar = total, Notas name who authorized;
+  `lineas_todas` `excedente_autorizado` (pieces) + `autorizo`; `cerrar.excedente_autorizado` (count). Invoice (`facComparar`,
+  `facCierre`): on such a line the cap is max(pedido, recibido), so the FDR never returns it as «Más de lo pedido».
 - **Un paquete = una pieza (2026-12-08, Jose; Sigma at Cumbres 2026-12-05: Flan Yoplait 2-pack, 5 received and entered as 5,
   flagged «10 vs 5» by the entradas check)** — every number recorded, shown or compared is in Retool units: a pack is one piece.
   Never pack × N: `pkNota` is empty, `pkH`/`pkPlano` = `pkTxt`, «¿Cuántos paquetes llegaron?» offers «3 paquetes» | «36

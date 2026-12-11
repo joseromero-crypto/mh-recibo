@@ -72,6 +72,7 @@ h2{font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:
 .btn-danger{background:var(--c-danger);color:var(--c-white)}
 .btn-warn{background:var(--c-ink);color:var(--c-white)}
 .link-btn{background:none;border:none;color:var(--c-teal-dark);font-size:14px;font-weight:700;cursor:pointer;padding:12px 10px;display:block;margin:4px auto 0;text-align:center;min-height:44px}
+.exc-aut-link{font-size:12px;font-weight:500;color:var(--c-muted);text-decoration:underline;min-height:32px;padding:6px 10px;margin-top:2px}
 .stack{display:flex;flex-direction:column;gap:8px}
 .ico{display:inline-flex;align-items:center;justify-content:center}
 
@@ -1885,6 +1886,12 @@ function rpHubOk(slug){ return !!slug && (REPOS_HUBS.includes(slug) || (IS_LOCAL
 function rpArea(prov){ return pdArea(prov)+'--rp'; }
 function isRpArea(a){ return /^pd-.+--rp$/.test(String(a||'')); }
 function isRp(){ return !!(S.envio && S.envio.reposicion); }
+/* Excedente autorizado por compras (2026-12-11, Jose). CH Guadalupe only: compras may OK keeping what a supplier brought
+   above the OC. A small link under an answered Excedente (never a main button) asks the TOTAL that arrived (lo pedido + lo
+   de más) and the name of who in compras authorized it, then a confirmation. Stored on the excedente marca as llegaron +
+   autorizado {por, extra}; Recibido = that total (what's captured in the system), nothing goes back for that line. */
+const EXC_AUT_HUBS=['ch-guadalupe'];
+function excAutOk(){ return pdBotones() && !isRp() && !!S.hub && (EXC_AUT_HUBS.includes(S.hub) || (IS_LOCAL && S.hub==='test-hub')); }
 const RP_MOTIVOS=new Set(['Fecha corta','Producto dañado','Otro','No llegó']);
 // Closed reposiciones of one original reception (latest state per session: reabrir / borrar drop it)
 async function rpPrevias(hub, sid){
@@ -3473,7 +3480,7 @@ async function cerrarRecepcion(){
    Answers are `confirmacion` events, valid only while the count is unchanged. Kg: CH's scale tolerance. ── */
 // otro (2026-12-08, Jose): caducidad ilegible, doble etiqueta… the FDR prints «Otro» with Observación blank, written by hand
 const PD_MOTIVO={ fecha_corta:'fecha corta', danada:'dañada', otro:'otro' };
-const PD_ESTADO_CLS={ 'Completo':'ok', 'Completo (variación de báscula)':'ok', 'Excedente':'mid', 'Faltante':'bad', 'Rechazo':'bad', 'No solicitado':'bad' };
+const PD_ESTADO_CLS={ 'Completo':'ok', 'Completo (variación de báscula)':'ok', 'Excedente':'mid', 'Excedente autorizado':'mid', 'Faltante':'bad', 'Rechazo':'bad', 'No solicitado':'bad' };
 function pdExcOkDe(sku){ let n=0; for(const e of S.events) if(e.tipo==='scan' && e.sku_key===sku && e.detalle && e.detalle.excedente_ok) n+=Number(e.detalle.excedente_ok)||0; return round2(n); }
 // Latest answer of that kind, valid only while the count is the one it answered
 // An answer holds only while the count AND the Pedido it was given for are unchanged (a re-read of the order that
@@ -3544,7 +3551,8 @@ function pdBRows(){
       else if(d.marca==='excedente'){
         // Kg with the weight typed: received up to the tolerance, the rest goes back (exc, like the blind count). Older
         // answers (no weight) keep the flag: Recibido = OC
-        if(l.kgpz==='Kg' && d.llegaron!=null){ const ll=round2(Number(d.llegaron)||0), lim=pdKgLim(T, d.tolerancia); r.llegaron=ll; r.rec=Math.min(ll, lim); r.exc=round2(Math.max(0, ll-lim)); }
+        if(d.autorizado && d.llegaron!=null){ const ll=round2(Number(d.llegaron)||0); r.llegaron=ll; r.rec=ll; r.excAut=round2(Math.max(0, ll-T)); r.autorizo=String(d.autorizado.por||''); }
+        else if(l.kgpz==='Kg' && d.llegaron!=null){ const ll=round2(Number(d.llegaron)||0), lim=pdKgLim(T, d.tolerancia); r.llegaron=ll; r.rec=Math.min(ll, lim); r.exc=round2(Math.max(0, ll-lim)); }
         else { r.rec=T; r.excFlag=true; } }
       else if(d.marca==='faltante'){ r.rec=Math.min(round2(Number(d.llegaron)||0), T); }
       else { const base=d.llegaron!=null?Math.min(round2(Number(d.llegaron)||0), T):T; // llegaron: counted, rejected pieces included
@@ -3553,8 +3561,8 @@ function pdBRows(){
       r.falt=round2(Math.max(0, P-r.rec-r.rech)); r.gap=round2(Math.max(0, P-r.rec)); r.count=r.rec;
       if(fm && !o.nofac) r.faltFis=round2(Math.max(0, T-r.rec-r.rech));
       r.sinFac=!!o.nofac;
-      const kgOk=d.marca==='excedente' && !r.excFlag && !(r.exc>0); // Kg above the OC, within the tolerance: accepted
-      r.estado=kgOk?'Completo (variación de báscula)':d.marca==='excedente'?'Excedente':d.marca==='rechazo'?'Rechazo':r.falt>0?'Faltante':'Completo';
+      const kgOk=d.marca==='excedente' && !r.excFlag && !(r.exc>0) && !d.autorizado; // Kg above the OC, within the tolerance: accepted
+      r.estado=kgOk?'Completo (variación de báscula)':d.autorizado&&d.marca==='excedente'?'Excedente autorizado':d.marca==='excedente'?'Excedente':d.marca==='rechazo'?'Rechazo':r.falt>0?'Faltante':'Completo';
       r.dif=(d.marca!=='completo' && !kgOk) || r.falt>0 || r.sinFac;
     } else if(o.nofac){
       // Not on the invoice: nothing to look for, faltante with no question. If it shows up, a scan opens it (received + reported).
@@ -3677,6 +3685,7 @@ function pdBResTxt(r){
   if(r.autoNofac) return `No viene en la factura · faltan ${H(r.falt)} para la OC`;
   const sf=r.sinFac?'Llegó sin facturar · ':'';
   if(r.marca==='completo') return sf+`Completo · ${H(r.rec)}`+(r.falt>0?` · la OC pedía ${T(r.pedido)}: faltan ${T(r.falt)} (no facturadas)`:'');
+  if(r.marca==='excedente' && r.autorizo) return sf+`Recibiste ${H(r.rec)} · ${T(r.excAut)} de más, autorizado por compras (${escapeHtml(r.autorizo)})`;
   if(r.marca==='excedente') return sf+(r.excFlag ? `Recibiste ${H(r.rec)} · lo de más se rechazó`
     : r.exc>0 ? `Llegaron ${H(r.llegaron)} · recibiste ${H(r.rec)} · regresa ${T(r.exc)}`
     : `Recibiste ${H(r.rec)} · ${T(round2(r.rec-r.obj))} sobre lo pedido`);
@@ -3757,10 +3766,11 @@ function pdBLineHtml(r){
         <button class="link-btn" style="margin-top:0" onclick="pdBCajaOtra()">Escribir otra cantidad</button></div>`;
       return h+'</div>';
     }
+    else if(f.kind==='autorizado') return h+pdBAutHtml(r, f, P)+'</div>';
     else if(kg && (f.kind==='faltante' || f.kind==='excedente')){
       // Kg: the exact weight decides (pdBKgGuardar); beyond the tolerance, separate the excess first
       if(f.sep) return h+`<div class="pdb-pns"><b>Excede por más de ${Math.round(PD_KG_EXC*100)}% vs lo solicitado por compras</b>Llegaron ${q(f.sep.n)} kg y se pidieron ${q(P)} kg: recibe ${q(f.sep.lim)} kg y regresa el excedente, <b style="display:inline;font-size:inherit">${q(f.sep.dev)} kg</b>, al proveedor.</div>
-        <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBKgCorregir()">Corregir el peso</button><button class="btn btn-primary" onclick="pdBKgSeparado('${sk}')">Ya separé</button></div></div>`;
+        <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBKgCorregir()">Corregir el peso</button><button class="btn btn-primary" onclick="pdBKgSeparado('${sk}')">Ya separé</button></div>${pdBAutLink(r)}</div>`;
       h+=`<div style="margin-top:10px"><div class="sep-q">¿Cuántos kg llegaron? Escribe el peso exacto${f.kind==='excedente'?` (se aceptan hasta ${q(pdKgLim(P))} kg)`:''}.</div>
         <input id="pdb-n" class="text-input" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" onkeydown="if(event.key==='Enter')pdBGuardar('${sk}')">
         `;
@@ -3790,16 +3800,17 @@ function pdBLineHtml(r){
       <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBCambiar('${sk}')">Revisar de nuevo</button><button class="btn btn-primary" onclick="pdBSiguiente()">Siguiente</button></div>`+codMal;
   } else {
     const who=r.ack&&r.ack.receptor&&r.ack.receptor!==S.receptor?` · ${escapeHtml(r.ack.receptor)}`:'';
-    h+=`<div class="pdb-res"><span>${pdBResTxt(r)}${who}</span>${S.closedInfo?'':`<button class="corr-btn" onclick="pdBCambiar('${sk}')">${r.autoNofac?'Sí llegó':'Cambiar'}</button>`}</div>`+codMal;
+    h+=`<div class="pdb-res"><span>${pdBResTxt(r)}${who}</span>${S.closedInfo?'':`<button class="corr-btn" onclick="pdBCambiar('${sk}')">${r.autoNofac?'Sí llegó':'Cambiar'}</button>`}</div>`
+      +(r.marca==='excedente' && (r.excFlag || r.exc>0) ? pdBAutLink(r) : '')+codMal;
   }
   return h+'</div>';
 }
 function pdBRerender(){ if(pdFinOn()) pdFinRender(); else if(screenActive('screen-resumen')) renderResumen(); else if(screenActive('screen-recibir')) renderRecibir(); }
 // Keeps a half-typed answer through a re-render (another phone's taps arrive every 15 s)
 function pdBKeepInput(fn){
-  const i=document.getElementById('pdb-n'), v=i?i.value:null, foc=i&&document.activeElement===i;
+  const keep=['pdb-n','pdb-aut'].map(id=>{ const i=document.getElementById(id); return { id, v:i?i.value:null, foc:!!i&&document.activeElement===i }; });
   fn();
-  const j=document.getElementById('pdb-n'); if(j && v!=null){ j.value=v; if(foc) j.focus(); }
+  for(const k of keep){ const j=document.getElementById(k.id); if(j && k.v!=null){ j.value=k.v; if(k.foc) j.focus(); } }
 }
 function pdBTap(sku, kind){
   const l=S.lines.get(sku); if(!l || S.closedInfo) return;
@@ -3895,6 +3906,45 @@ function pdBKgSeparado(sku){
   toast(`✓ ${l.producto}: recibes ${fmtQty(s.lim,'Kg')} kg · regresa ${fmtQty(s.dev,'Kg')} kg`, 4000);
 }
 function pdBKgCorregir(){ if(!S.pdForm) return; S.pdForm.sep=null; pdBRerender(); }
+// Excedente autorizado por compras (EXC_AUT_HUBS): a small muted link, never a main button
+function pdBAutLink(r){
+  if(!excAutOk() || S.closedInfo || r.pns) return '';
+  return `<button class="link-btn exc-aut-link" onclick="pdBAutAbrir('${pdBEsc(r.sku)}')">Excedente autorizado por compras</button>`;
+}
+function pdBAutAbrir(sku){ if(!excAutOk() || !S.lines.has(sku)) return; S.pdEdit=sku; S.pdForm={ sku, kind:'autorizado', motivo:null, pz:false, conf:null }; pdBRerender(); }
+function pdBAutHtml(r, f, P){
+  const sk=pdBEsc(r.sku), kg=r.kgpz==='Kg', T=v=>r.pack?pkTxt(v,r):`${fmtQty(v,r.kgpz)} ${unitOf(r.kgpz)}`;
+  if(f.conf){ const c=f.conf;
+    return `<div class="pdb-pns" style="margin-top:10px"><b>Confirma el excedente autorizado</b>Se registran <b style="display:inline;font-size:inherit">${T(c.n)} recibid${kg?'os':'as'}</b>:
+        ${T(P)} pedid${kg?'os':'as'} + ${T(round2(c.n-P))} de más, autorizado por compras (${escapeHtml(c.quien)}).<br>Este total es el que se captura en el sistema. Nada de este producto se regresa al proveedor.</div>
+      <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBAutAtras()">Atrás</button><button class="btn btn-primary" onclick="pdBAutConfirmar('${sk}')">Confirmar ${T(c.n)}</button></div>`;
+  }
+  return `<div style="margin-top:10px"><div class="pdb-pns"><b>Excedente autorizado por compras</b>Úsalo solo si alguien de compras autorizó quedarnos con lo que llegó de más. Si no, lo de más se regresa al camión.</div>
+      <div class="sep-q" style="margin-top:10px">¿Cuánt${kg||r.pack?'os':'as'} ${r.pack?'paquetes ':kg?'kg ':''}llegaron en TOTAL?</div>
+      <div class="ritem-meta" style="margin-bottom:6px">Escribe todo lo que recibes: lo pedido (${T(P)}) más lo de más. <b>No escribas solo lo de más.</b></div>
+      <input id="pdb-n" class="text-input" type="text" inputmode="${kg?'decimal':'numeric'}" autocomplete="off" placeholder="Total recibido">
+      <div class="sep-q" style="margin-top:10px">¿Quién de compras lo autorizó?</div>
+      <input id="pdb-aut" class="text-input" type="text" autocomplete="off" autocapitalize="words" maxlength="60" placeholder="Nombre y apellido" onkeydown="if(event.key==='Enter')pdBAutSeguir('${sk}')">
+      <div class="qty-err" id="pdb-err"></div>
+      <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:4px"><button class="btn btn-secondary" onclick="pdBCancel()">Cancelar</button><button class="btn btn-primary" onclick="pdBAutSeguir('${sk}')">Continuar</button></div></div>`;
+}
+function pdBAutSeguir(sku){
+  const f=S.pdForm, l=S.lines.get(sku), i=document.getElementById('pdb-n'), a=document.getElementById('pdb-aut'), err=document.getElementById('pdb-err');
+  if(!f || f.kind!=='autorizado' || !l || !i || !a) return;
+  const P=pdObjDe(sku), L=pdLineaPk(l), T=v=>L.pack?pkTxt(v,L):`${fmtQty(v,l.kgpz)} ${unitOf(l.kgpz)}`;
+  const n=parseQty(i.value, l.kgpz), quien=a.value.replace(/\s+/g,' ').trim();
+  if(n==null || !(n>P)){ err.textContent=n!=null && n<=P ? `El total debe ser más de lo pedido (${T(P)}). Si llegó lo pedido o menos, no es excedente.` : `Escribe el total que llegó: lo pedido (${T(P)}) más lo de más.`; i.focus(); return; }
+  if((quien.match(/\p{L}/gu)||[]).length<3){ err.textContent='Escribe el nombre de quien autorizó en compras.'; a.focus(); return; }
+  f.conf={ n, quien }; pdBRerender();
+}
+function pdBAutAtras(){ const f=S.pdForm; if(!f || !f.conf) return; const c=f.conf; f.conf=null; pdBRerender();
+  const i=document.getElementById('pdb-n'), a=document.getElementById('pdb-aut'); if(i) i.value=fmtQty(c.n, (S.lines.get(f.sku)||{}).kgpz); if(a) a.value=c.quien; }
+function pdBAutConfirmar(sku){
+  const f=S.pdForm, l=S.lines.get(sku); if(!f || f.kind!=='autorizado' || !f.conf || !l || !excAutOk()) return;
+  const P=pdObjDe(sku), c=f.conf; if(!(c.n>P)){ f.conf=null; pdBRerender(); return; }
+  pdMarcar(sku, 'excedente', { recibido:c.n, llegaron:c.n, autorizado:{ por:c.quien, extra:round2(c.n-P) } });
+  toast(`✓ ${l.producto}: recibes ${pkPlano(c.n,pdLineaPk(l))} · autorizado por ${c.quien}`, 4000);
+}
 function pdBCaja(sku, paquetes){
   const f=S.pdForm, l=S.lines.get(sku); if(!f || !f.caja || !l) return;
   const P=pdObjDe(sku), n=f.caja.n, cp={ tecleado:n, caja:f.caja.c, respuesta:paquetes?'paquetes':'piezas' };
@@ -4039,7 +4089,7 @@ function pdFinRender(){
   for(const r of pend) if(!S.pdFinSkus.includes(r.sku)) S.pdFinSkus.push(r.sku);
   const lista=S.pdFinSkus.map(k=>by.get(k)).filter(Boolean), dev=pdRegresar(rows);
   // Charged but not on the OC, or above it: if it did arrive it goes back too
-  const ini=pdFacIni(), d=ini&&ini.detalle, dm=rows.filter(r=>r.deMas>0 && !r.excFlag && !r.pend);
+  const ini=pdFacIni(), d=ini&&ini.detalle, dm=rows.filter(r=>r.deMas>0 && !r.excFlag && !r.excAut && !r.pend);
   const ya=new Set(rows.filter(r=>r.pns).map(r=>normName(r.producto)));
   const bc=new Set(rows.filter(r=>r.pns && r.barcode).flatMap(r=>[facNormCode(r.barcode), facNormCode(codeKey(r.barcode))]));
   const ns=(d && !d.manual && d.no_solicitados || []).filter(x=>!ya.has(normName(x.producto)) && !(x.codigos||[]).some(c=>bc.has(facNormCode(c))));
@@ -4194,7 +4244,7 @@ function pdBuildReportCsv(rows, receptores){
   const body=rows.map(r=>{ const q=v=>fmtQty(v,r.kgpz);
     return [hubName(S.hub), o.proveedor, o.num_oc.join(', '), S.session.fecha, receptores.join(', '), r.barcode, r.producto, r.pack?'Paquete':r.kgpz,
       q(r.pedido), q(r.rec), r.exc?q(r.exc):r.excFlag?'Sí':'', r.rech?q(r.rech):'', r.rech?(PD_MOTIVO[r.motivo]||r.motivo):'', r.falt?q(r.falt):'', q(r.rec),
-      r.cad?dmy(r.cad):'', tempLabel(r.temp), r.estado, notasDe(r.sku, r.kgpz), r.pack||'', r.pack&&r.pedidoEn==='piezas'?`${fmtQty(r.pedidoOc,'Pz')} piezas`:''].map(csvCell).join(','); });
+      r.cad?dmy(r.cad):'', tempLabel(r.temp), r.estado, notasDe(r.sku, r.kgpz, r.autorizo?{ nota:`Excedente autorizado por compras: ${r.autorizo} (${pkTxt(r.excAut,r)} sobre lo pedido)` }:null), r.pack||'', r.pack&&r.pedidoEn==='piezas'?`${fmtQty(r.pedidoOc,'Pz')} piezas`:''].map(csvCell).join(','); });
   return [head].concat(body).join('\r\n')+'\r\n';
 }
 // Every order line (+ no solicitados) on the cerrar event, so Admin → Proveedores computes fill rate from rec_events
@@ -4203,6 +4253,7 @@ function pdLineasTodas(rows){
   return rows.map(r=>({ sku_key:r.sku, producto:r.producto, kgpz:r.kgpz, pedido:r.pedido, contado:r.count, recibido:r.rec,
     excedente:r.exc||(r.excFlag?true:undefined), rechazadas:r.rech||undefined, motivo:r.rech?(r.motivo||undefined):undefined,
     faltante:r.falt||undefined, no_solicitado:r.pns||undefined,
+    excedente_autorizado:r.autorizo?r.excAut:undefined, autorizo:r.autorizo||undefined,
     // pack line: quantities above are paquetes; pedido_oc = the OC's number when it differs (written in piezas)
     pack_n:r.pack||undefined, cajas_oc:r.pack&&r.cajasOc||undefined, pedido_en:r.pack?r.pedidoEn||undefined:undefined, pedido_oc:r.pack&&r.pedidoOc!==r.pedido?r.pedidoOc:undefined,
     pack_pregunta:r.pack&&r.packPregunta||undefined, pack_fuente:r.pack&&r.packPregunta&&r.packFuente||undefined, pack_dudoso:r.packDudoso||undefined }));
@@ -4214,7 +4265,7 @@ function pdCerrarDetalle(rows, path, receptores, cambioIgnorado){
     lineas:S.lines.size, recibidas:rows.filter(r=>!r.pns && r.rec>0).length, diferencias:difs.length, receptores,
     modo:S.envio.modo||undefined,
     reposicion:S.envio.reposicion?true:undefined, repone:S.envio.reposicion?{ session_id:S.envio.reposicion.session_id, fecha:S.envio.reposicion.fecha, num_oc:S.envio.reposicion.num_oc, folio:S.envio.reposicion.folio||undefined }:undefined,
-    excedente:rows.filter(r=>!r.pns && (r.exc>0||r.excFlag)).length, rechazadas:rows.filter(r=>r.rech>0).length,
+    excedente:rows.filter(r=>!r.pns && (r.exc>0||r.excFlag)).length, excedente_autorizado:rows.filter(r=>r.autorizo).length||undefined, rechazadas:rows.filter(r=>r.rech>0).length,
     faltantes:rows.filter(r=>r.falt>0).length, no_solicitados:rows.filter(r=>r.pns).length,
     lineas_dif:difs.map(r=>({ sku_key:r.sku, producto:r.producto, kgpz:r.kgpz, pedido:r.pedido, contado:r.count, recibido:r.rec,
       excedente:r.exc||(r.excFlag?true:undefined), rechazadas:r.rech||undefined, motivo:r.motivo||undefined, faltante:r.falt||undefined, no_solicitado:r.pns||undefined })),
@@ -5599,8 +5650,10 @@ function facComparar({ lines=[], todas=[], rows=[], picks={} }){
     if(kg || dudosa){ x.revisar=kg?'kg':'cantidad'; x.facturado=dudosa?null:facR2(qs.reduce((s,v)=>s+Number(v),0)); }
     else{
       x.facturado=facR2(qs.reduce((s,v)=>s+Number(v),0));
-      x.de_mas=Math.max(0, facR2(x.facturado-pedido));
-      x.no_fisico=Math.max(0, facR2(Math.min(x.facturado, pedido)-recibido));
+      // excedente_autorizado: compras OK'd keeping it, so it's in the system up to what was received (never «de más»)
+      const tope=t.excedente_autorizado>0?Math.max(pedido, recibido):pedido;
+      x.de_mas=Math.max(0, facR2(x.facturado-tope));
+      x.no_fisico=Math.max(0, facR2(Math.min(x.facturado, tope)-recibido));
     }
     lineas.push(x);
   }
@@ -5672,7 +5725,8 @@ function facCierre(ini, todas){
     const t=tBy.get(x.sku_key)||{}, y=Object.assign({}, x);
     if(t.pedido!=null) y.pedido=facR2(t.pedido);
     y.recibido=facR2(t.recibido||0);
-    if(!y.revisar){ y.de_mas=Math.max(0, facR2(y.facturado-y.pedido)); y.no_fisico=Math.max(0, facR2(Math.min(y.facturado, y.pedido)-y.recibido)); }
+    if(!y.revisar){ const tope=t.excedente_autorizado>0?Math.max(y.pedido, y.recibido):y.pedido; // excedente autorizado por compras
+      y.de_mas=Math.max(0, facR2(y.facturado-tope)); y.no_fisico=Math.max(0, facR2(Math.min(y.facturado, tope)-y.recibido)); }
     return y;
   });
   const ns=ini.no_solicitados||[], flagged=lineas.filter(x=>x.revisar || x.de_mas>0 || x.no_fisico>0), sin_facturar=facSinFacturar(todas, lineas);
