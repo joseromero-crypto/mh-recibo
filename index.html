@@ -3546,7 +3546,7 @@ function pdBRows(){
       pack:pk.n, pedidoOc:l.esperado, cajasOc:l.cajas, nuevo:!!l.nuevo, pedidoEn:pk.en, packPregunta:pk.pregunta, packFalta:pk.falta, packFuente:pk.fuente, packDudoso:pk.falta || (pk.pregunta && !pk.exacto) || undefined,
       pns:false, rec:0, count:0, exc:0, excFlag:false, gap:0, rech:0, motivo:'', falt:0, ack:valid?e:null, marca:valid?d.marca:null,
       cambio:!!(d && PD_MARCA[d.marca] && !valid && !pk.falta), pend:!valid, dif:false, estado:'Por revisar',
-      facPrimero:!!fm, obj:T, fac:o.fac, deMas:o.de_mas||0, nofac:!!o.nofac, revisarFac:o.revisar||null, faltFis:0, sinFac:false, autoNofac:false };
+      facPrimero:!!fm, obj:T, fac:o.fac, deMas:o.de_mas||0, facPz:fm && (fm.get(l.sku_key)||{}).fac_piezas ? o.fac : undefined, nofac:!!o.nofac, revisarFac:o.revisar||null, faltFis:0, sinFac:false, autoNofac:false };
     if(valid){
       if(d.marca==='completo'){ r.rec=T;
         // «La factura dice n, la OC dice P: ¿se están recibiendo P?» Sí (pdBLeyoSi, 2026-12-14): the whole OC, not the invoice's number
@@ -3594,7 +3594,14 @@ function pdBRows(){
 function pdFacPrimero(){ return pdBotones() && !!S.envio.factura_primero; }
 function pdFacIni(){ if(!pdFacPrimero()) return null; let a=null; for(const e of S.events) if(e.tipo==='factura' && e.detalle && e.detalle.fase==='inicio') a=e; return a; }
 // sku → the invoice's word on that OC line; null = no invoice compared (the check runs against the OC)
-function pdFacMapa(){ const e=pdFacIni(), d=e&&e.detalle; return d && !d.manual ? new Map((d.lineas||[]).map(x=>[x.sku_key, x])) : null; }
+function pdFacMapa(){
+  const e=pdFacIni(), d=e&&e.detalle; if(!d || d.manual) return null;
+  // «¿Llegaron n piezas?» Sí (pdBFacSi) holds for that read, whatever the line is answered afterwards
+  const pz=new Map(); for(const ev of S.events) if(ev.tipo==='confirmacion' && ev.detalle && ev.detalle.fac_piezas>0 && ev.detalle.fac_read===d.read_id) pz.set(ev.sku_key, ev.detalle.fac_piezas);
+  return new Map((d.lineas||[]).map(x=>[x.sku_key, facEnPiezas(x, pz.get(x.sku_key))]));
+}
+// A line whose billed pieces are the invoice's number × the OC's case (facComparar cajas_oc) → the invoice's own number
+function pdFacCajas(sku){ const fm=pdFacMapa(), x=fm && fm.get(sku); return x && x.cajas_oc && x.factura_imprime>0 ? { n:round2(x.factura_imprime), cajas:x.cajas_oc.cajas, fac:x.facturado } : null; }
 function pdObjOf(l, fm){ const P=pdPackInfo(l).P; return fm ? facObjetivo(fm.get(l.sku_key), P) : { obj:P }; }
 // What Completo means for a line right now (a line off the invoice that showed up is checked against the OC)
 function pdObjDe(sku){ const l=S.lines.get(sku); if(!l) return 0; const o=pdObjOf(l, pdFacMapa()); return o.nofac?pdPackInfo(l).P:o.obj; }
@@ -3780,6 +3787,12 @@ function pdBLineHtml(r){
       return h+'</div>';
     }
     else if(f.kind==='autorizado') return h+pdBAutHtml(r, f, P)+'</div>';
+    else if(f.kind==='fac_cajas'){ const pz=v=>`${q(v)} ${v===1?'pieza':'piezas'}`;
+      return h+`<div class="pdb-packq" style="margin-top:10px"><div class="pdb-pns"><b>La factura dice ${q(f.n)}</b>Se contó como ${f.cajas===1?'1 caja':q(f.cajas)+' cajas'} (${pz(f.fac)}) porque la OC pide ${f.cajas===1?'1 caja':q(f.cajas)+' cajas'}.</div>
+        <div class="sep-q" style="margin-top:10px">¿${f.n===1?'Llegó':'Llegaron'} ${pz(f.n)}?</div>
+        <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBFacSi('${sk}')">Sí, ${pz(f.n)}<small>cobra ${q(f.n)}, no ${q(f.fac)}</small></button>
+        <button class="btn btn-secondary btn-main" onclick="pdBFacNo()">No<small>escribir otra cantidad</small></button></div>
+        <button class="link-btn" style="margin-top:0" onclick="pdBCancel()">Cancelar</button></div></div>`; }
     else if(f.kind==='leyo_oc') return h+`<div class="pdb-packq" style="margin-top:10px"><div class="pdb-pns"><b>La factura dice ${lim(f.fac)}, la OC dice ${lim(f.P)}</b>Escribiste ${lim(f.P)}: lo mismo que pide la OC. No es excedente.</div>
         <div class="sep-q" style="margin-top:10px">¿Se están recibiendo ${r.pack?lim(f.P):q(f.P)+' '+(r.kgpz==='Kg'?'kg':'piezas')}?</div>
         <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBLeyoSi('${sk}')">Sí, se reciben ${lim(f.P)}<small>completo · se revisa la factura</small></button>
@@ -3843,6 +3856,9 @@ function pdBTap(sku, kind){
   if(kind==='excedente' && pdFacBajo(sku)){ S.pdForm={ sku, kind, motivo:null, pz:false }; pdBRerender(); return; } // asks how many arrived
   if(kind==='excedente'){ pdMarcar(sku, 'excedente', { recibido:T }); toast(`✓ Recibe ${pkPlano(T,pdLineaPk(l))} · lo de más regrésalo al camión`, 4000); return; }
   if(kind==='nollego'){ pdMarcar(sku, 'faltante', { recibido:0, llegaron:0, faltan:T }); toast(`✓ ${l.producto}: no llegó`); return; }
+  // Billed pieces came from reading the invoice in cases: before anything else, did the invoice's own number arrive?
+  const cx=kind==='faltante' && pdFacCajas(sku);
+  if(cx){ S.pdForm={ sku, kind:'fac_cajas', n:cx.n, cajas:cx.cajas, fac:cx.fac }; pdBRerender(); return; }
   // No autofocus: the receptor taps the field when they need the keyboard (live test, 2026-11-18)
   S.pdForm={ sku, kind, motivo:null, pz:false }; pdBRerender();
 }
@@ -4005,6 +4021,15 @@ function pdBLeyoSi(sku){
   pdMarcar(sku, 'completo', Object.assign({ recibido:f.P, llegaron:f.P, factura_leyo:f.fac, oc_confirmada:true }, f.extra||{}));
   toast(`✓ Completo · ${l.producto}: ${pkPlano(f.P,pdLineaPk(l))} · revisa la factura`, 4000);
 }
+// «La factura dice n. ¿Llegaron n piezas?» (2026-12-15, Jose). Sí: n received and the invoice bills n, not n × the case, so
+// nothing is «no llegó» on the FDR; what's left of the OC is faltante not billed. No: the usual Faltante form.
+function pdBFacSi(sku, extra){
+  const l=S.lines.get(sku), cx=pdFacCajas(sku), d=(pdFacIni()||{}).detalle; if(!l || !cx || !d) return;
+  const n=cx.n, f=round2(Math.max(0, pdPackInfo(l).P-n));
+  pdMarcar(sku, 'completo', Object.assign({ recibido:n, llegaron:n, objetivo:n, fac_piezas:n, fac_read:d.read_id }, extra||{}));
+  toast(`✓ ${l.producto}: ${n===1?'llegó':'llegaron'} ${fmtQty(n,'Pz')} ${n===1?'pieza':'piezas'}${f>0?` · faltan ${fmtQty(f,'Pz')} para la OC`:''}`, 4000);
+}
+function pdBFacNo(){ const f=S.pdForm; if(!f || f.kind!=='fac_cajas') return; S.pdForm={ sku:f.sku, kind:'faltante', motivo:null, pz:false }; pdBRerender(); }
 function pdBLeyoNo(){ const f=S.pdForm; if(!f || f.kind!=='leyo_oc') return; S.pdForm={ sku:f.sku, kind:'excedente', motivo:null, pz:false }; pdBRerender(); }
 function pdBKgCorregir(){ if(!S.pdForm) return; S.pdForm.sep=null; pdBRerender(); }
 // Excedente autorizado por compras (EXC_AUT_HUBS): a small muted link, never a main button
@@ -4048,7 +4073,8 @@ function pdBAutConfirmar(sku){
 }
 function pdBCaja(sku, paquetes){
   const f=S.pdForm, l=S.lines.get(sku); if(!f || !f.caja || !l) return;
-  const P=pdObjDe(sku), n=f.caja.n, cp={ tecleado:n, caja:f.caja.c, respuesta:paquetes?'paquetes':'piezas' };
+  const P=pdObjDe(sku), n=f.caja.n, cp={ tecleado:n, caja:f.caja.c, respuesta:paquetes?'paquetes':'piezas' }, cx=pdFacCajas(sku);
+  if(!paquetes && cx && cx.n===n) return pdBFacSi(sku, { caja_pregunta:cp }); // said No, then typed the invoice's number as pieces
   if(paquetes){ pdMarcar(sku, 'completo', { recibido:P, caja_pregunta:cp }); toast(`✓ Completo · ${l.producto}: ${fmtQty(P,l.kgpz)} piezas`); }
   else { pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n), caja_pregunta:cp }); toast(`✓ ${l.producto}: llegaron ${fmtQty(n,l.kgpz)} ${unitOf(l.kgpz)}`); }
 }
@@ -4357,7 +4383,7 @@ function pdBuildReportCsv(rows, receptores){
 function pdLineasTodas(rows){
   return rows.map(r=>({ sku_key:r.sku, producto:r.producto, kgpz:r.kgpz, pedido:r.pedido, contado:r.count, recibido:r.rec,
     excedente:r.exc||(r.excFlag?true:undefined), rechazadas:r.rech||undefined, motivo:r.rech?(r.motivo||undefined):undefined,
-    faltante:r.falt||undefined, no_solicitado:r.pns||undefined,
+    faltante:r.falt||undefined, no_solicitado:r.pns||undefined, fac_piezas:r.facPz||undefined,
     excedente_autorizado:r.autorizo?r.excAut:undefined, autorizo:r.autorizo||undefined,
     // pack line: quantities above are paquetes; pedido_oc = the OC's number when it differs (written in piezas)
     pack_n:r.pack||undefined, cajas_oc:r.pack&&r.cajasOc||undefined, pedido_en:r.pack?r.pedidoEn||undefined:undefined, pedido_oc:r.pack&&r.pedidoOc!==r.pedido?r.pedidoOc:undefined,
@@ -5807,7 +5833,7 @@ function facComparar({ lines=[], todas=[], rows=[], picks={}, porNombre=true }){
       // the OC is a bigger multiple of it → the invoice billed cases: read × (OC ÷ Cajas). Only that exact match: other small
       // numbers stay as read. Typed quantities are never scaled.
       const cj=Number(l.cajas), ocq=Number(l.esperado);
-      if(cj>0 && ocq>cj && ocq%cj===0 && !rs.some(r=>tq(r)!=null || sinQ(r)) && tot(qs)===cj){
+      if(cj>0 && ocq>cj && ocq%cj===0 && !rs.some(r=>tq(r)!=null || sinQ(r)) && tot(qs)===cj && facR2(t.fac_piezas||0)!==cj){
         const k=ocq/cj; qs=qs.map(v=>facR2(Number(v)*k)); cajasLeyo=cj; x.cajas_oc={ cajas:cj, caja:k };
       }
       duda=cajasLeyo!=null ? [] : rs.filter(r=>tq(r)==null && (sinQ(r) || r.quantityOk===false));
@@ -5903,10 +5929,20 @@ function fdrPartes(x, rech){
   const nf=Number(x.no_fisico)||0, r=facR2(Math.min(rj, nf));
   return { rechazo:r, no_llego:facR2(nf-r), de_mas:Number(x.de_mas)||0, a_mano:false };
 }
+// The receptor answered «¿Llegaron n piezas?» Sí on a line read as cases (cajas_oc, pdBFacSi): the invoice's n was pieces
+// (Zapopan Arca 2026-12-15: Topo Chico 1.5L billed 6, OC 36 in 6 cajas → 6 × 6 = 36 billed, 30 «no llegó» on the FDR).
+function facEnPiezas(x, n){
+  if(!x || !x.cajas_oc || !(Number(n)>0) || facR2(x.factura_imprime)!==facR2(n)) return x;
+  const y=Object.assign({}, x, { facturado:facR2(n), fac_piezas:true }); delete y.cajas_oc; delete y.factura_imprime;
+  if(y.de_mas!=null) y.de_mas=Math.max(0, facR2(y.facturado-(Number(y.pedido)||0)));
+  return y;
+}
 function facCierre(ini, todas){
   const tBy=new Map((todas||[]).map(t=>[t.sku_key, t]));
+  let menos=0; // pieces the cases reading had added on lines answered «Sí, n piezas»
   const lineas=(ini.lineas||[]).map(x=>{
-    const t=tBy.get(x.sku_key)||{}, y=Object.assign({}, x);
+    const t=tBy.get(x.sku_key)||{}, y=Object.assign({}, facEnPiezas(x, t.fac_piezas));
+    if(y.facturado!==x.facturado) menos+=x.facturado-y.facturado;
     if(t.pedido!=null) y.pedido=facR2(t.pedido);
     y.recibido=facR2(t.recibido||0);
     if(!y.revisar){ const tope=t.excedente_autorizado>0?Math.max(y.pedido, y.recibido):y.pedido; // excedente autorizado por compras
@@ -5919,7 +5955,7 @@ function facCierre(ini, todas){
   return { lineas, flagged, no_solicitados:ns, no_identificados:[], sin_facturar,
     conteo:{ no_solicitado:ns.length, de_mas:lineas.filter(x=>x.de_mas>0).length, no_fisico:lineas.filter(x=>x.no_fisico>0).length,
       por_revisar:lineas.filter(x=>x.revisar).length, no_identificado:0, sin_facturar:sin_facturar.length },
-    piezas:{ facturadas:(ini.piezas||{}).facturadas||0, de_mas:sum(lineas,'de_mas'), no_fisico:sum(lineas,'no_fisico'), no_solicitado:sum(ns,'piezas') },
+    piezas:{ facturadas:facR2(((ini.piezas||{}).facturadas||0)-menos), de_mas:sum(lineas,'de_mas'), no_fisico:sum(lineas,'no_fisico'), no_solicitado:sum(ns,'piezas') },
     limpia:!flagged.length && !ns.length && !sin_facturar.length };
 }
 /* Two invoices in one upload (Cumbres, Qualtia 2026-11-24: RK 262247 + RK 262246 added up as one, 30 + 30 = «60
@@ -8149,7 +8185,7 @@ function demoGenerar(){
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
       `${ls[6].producto}: OC 18 con Cajas 18 → Pedido 18 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
-      `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8`,
+      `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8. Si en vez tocas Faltante: «La factura dice 1 · ¿Llegó 1 pieza?» → Sí = recibido 1, la factura cobra 1, nada en el formato de devolución; No = escribir otra cantidad`,
       `${ls[8].producto}: la factura lee 1 (Cajas 2: no cuadra) → objetivo 1; llegaron 16 → Excedente → escribe 16 → «La factura dice 1, la OC dice 16 · ¿Se están recibiendo 16 piezas?» → Sí = Completo 16. Si contestas Completo (1), en la recepción cerrada «Corregir lo recibido» acepta hasta 16`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };

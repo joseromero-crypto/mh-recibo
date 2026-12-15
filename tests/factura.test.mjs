@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -415,6 +415,26 @@ test('name suggestions among unbilled OC lines (Condesa Fudsend 2026-12-11)', ()
   }
   assert.ok(facParecido('5.3 oz yogurt', 'Yogur 150 g') >= 3);
   assert.equal(facParecido('EXHIBIDOR PROMOCIONAL', 'Yoghurt griego durazno Chobani 150g'), 0);
+});
+
+test('«¿Llegaron n piezas?» Sí: a line read as cases goes back to the invoice number (Zapopan Arca 2026-12-15)', () => {
+  const L = (k, p, e, cajas) => ({ sku_key: k, barcode: k, producto: p, kgpz: 'Pz', esperado: e, cajas });
+  const R = (n, k, piezas) => ({ sourceRow: n, matchKeys: [k], piezas, confident: true, quantityOk: true, productName: 'P', printedCodes: [], candidates: [] });
+  const lines = [L('21136010480', 'Agua mineral Topo Chico 1.5L', 36, 6), L('7501055310487', 'Agua natural Ciel 5L', 48, 12)];
+  const rows = [R(2, '21136010480', 6), R(5, '7501055310487', 8)];
+  const ini = facInicio(facComparar({ lines, rows }));
+  assert.deepEqual([ini.lineas[0].facturado, ini.piezas.facturadas], [36, 44]);
+  const todas = ya => [{ sku_key: '21136010480', pedido: 36, recibido: 6, fac_piezas: ya }, { sku_key: '7501055310487', pedido: 48, recibido: 8 }];
+  // not answered: 30 «no llegó»; answered: billed 6, nothing missing, in the close and in a later re-comparison
+  assert.equal(facCierre(ini, todas()).lineas[0].no_fisico, 30);
+  for (const c of [facCierre(ini, todas(6)), facComparar({ lines, todas: todas(6), rows })]) {
+    assert.deepEqual([c.lineas[0].facturado, c.lineas[0].no_fisico, c.lineas[0].de_mas, c.lineas[0].cajas_oc, c.piezas.facturadas, c.limpia], [6, 0, 0, undefined, 14, true]);
+    assert.deepEqual(fdrPartes(c.lineas[0], 0), { rechazo: 0, no_llego: 0, de_mas: 0, a_mano: false });
+  }
+  assert.equal(ini.lineas[0].facturado, 36);                                  // the start's event isn't mutated
+  assert.deepEqual(facObjetivo(facEnPiezas(ini.lineas[0], 6), 36), { obj: 6, fac: 6, de_mas: 0 });
+  assert.equal(facEnPiezas(ini.lineas[0], 5), ini.lineas[0]);                 // another number: left as it was
+  assert.equal(facEnPiezas(ini.lineas[1], 8), ini.lineas[1]);                 // never read as cases
 });
 
 console.log(`${n} tests passed`);

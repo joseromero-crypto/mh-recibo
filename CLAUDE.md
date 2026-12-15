@@ -370,6 +370,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   {cajas, caja}`, `factura_imprime` = the read («8 pz (la factura imprime 1)»). Any other number stays as read; typed quantities
   and 0 reads are never scaled. Live data: GEPP/Arca write Cajas = their case (Pepsi 2.5L 8 / 1). Modo prueba: «Refrescos
   Prueba» line 8 (lima, OC 8 Cajas 1 reads 1).
+  **«¿Llegaron n piezas?» (2026-12-15, Jose; Zapopan Arca Topo Chico 1.5L: the invoice billed 6 pieces, the OC was 36 in 6
+  cajas → 36 billed, 6 received, 30 «No llegó» on the FDR):** Faltante on a `cajas_oc` line (`pdFacCajas`) first asks «La factura
+  dice 6 · ¿Llegaron 6 piezas?». Sí (`pdBFacSi`, also No + typing 6 + «6 piezas») = marca completo `{recibido:n, objetivo:n,
+  fac_piezas:n, fac_read}`: the line is billed n (`facEnPiezas` in `pdFacMapa`, `facCierre`; `lineas_todas[].fac_piezas` keeps
+  `facComparar` from scaling it again), the rest of the OC is faltante not billed, nothing on the FDR. Holds for that read even if
+  the line is answered again. No = the usual Faltante form, billed stays in cases. On hold (Jose): deciding it from the
+  invoice's two quantity columns, and taking a «(12pz)» read as paquetes on a «(12-Pack)» OC line.
 - **Excedente autorizado por compras (2026-12-11, Jose)** — CH Guadalupe only (`EXC_AUT_HUBS`, `excAutOk`: modo botones, not a
   reposición; test-hub on localhost; Modo prueba only when the hub picked is CH Guadalupe). A small muted link
   «Excedente autorizado por compras» (`pdBAutLink`, `.exc-aut-link`) under a line answered Excedente that sends something back
