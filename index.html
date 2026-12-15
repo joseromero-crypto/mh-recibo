@@ -3790,9 +3790,9 @@ function pdBLineHtml(r){
     else if(f.kind==='fac_cajas'){ const pz=v=>`${q(v)} ${v===1?'pieza':'piezas'}`;
       return h+`<div class="pdb-packq" style="margin-top:10px"><div class="pdb-pns"><b>La factura dice ${q(f.n)}</b>Se contó como ${f.cajas===1?'1 caja':q(f.cajas)+' cajas'} (${pz(f.fac)}) porque la OC pide ${f.cajas===1?'1 caja':q(f.cajas)+' cajas'}.</div>
         <div class="sep-q" style="margin-top:10px">¿${f.n===1?'Llegó':'Llegaron'} ${pz(f.n)}?</div>
-        <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBFacSi('${sk}')">Sí, ${pz(f.n)}<small>cobra ${q(f.n)}, no ${q(f.fac)}</small></button>
-        <button class="btn btn-secondary btn-main" onclick="pdBFacNo()">No<small>escribir otra cantidad</small></button></div>
-        <button class="link-btn" style="margin-top:0" onclick="pdBCancel()">Cancelar</button></div></div>`; }
+        <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBFacSi('${sk}')">Sí, ${pz(f.n)}<small>faltan ${q(round2(r.pedido-f.n))}</small></button>
+        <button class="btn btn-secondary btn-main" onclick="pdBTap('${sk}','completo')">No, ${pz(f.fac)}<small>completo</small></button></div>
+        <button class="link-btn" style="margin-top:0" onclick="pdBFacOtra()">Llegó otra cantidad</button></div></div>`; }
     else if(f.kind==='leyo_oc') return h+`<div class="pdb-packq" style="margin-top:10px"><div class="pdb-pns"><b>La factura dice ${lim(f.fac)}, la OC dice ${lim(f.P)}</b>Escribiste ${lim(f.P)}: lo mismo que pide la OC. No es excedente.</div>
         <div class="sep-q" style="margin-top:10px">¿Se están recibiendo ${r.pack?lim(f.P):q(f.P)+' '+(r.kgpz==='Kg'?'kg':'piezas')}?</div>
         <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBLeyoSi('${sk}')">Sí, se reciben ${lim(f.P)}<small>completo · se revisa la factura</small></button>
@@ -4022,14 +4022,14 @@ function pdBLeyoSi(sku){
   toast(`✓ Completo · ${l.producto}: ${pkPlano(f.P,pdLineaPk(l))} · revisa la factura`, 4000);
 }
 // «La factura dice n. ¿Llegaron n piezas?» (2026-12-15, Jose). Sí: n received and the invoice bills n, not n × the case, so
-// nothing is «no llegó» on the FDR; what's left of the OC is faltante not billed. No: the usual Faltante form.
+// nothing is «no llegó» on the FDR; what's left of the OC is faltante not billed. No, n × the case: Completo. «Llegó otra cantidad»: the usual Faltante form.
 function pdBFacSi(sku, extra){
   const l=S.lines.get(sku), cx=pdFacCajas(sku), d=(pdFacIni()||{}).detalle; if(!l || !cx || !d) return;
   const n=cx.n, f=round2(Math.max(0, pdPackInfo(l).P-n));
   pdMarcar(sku, 'completo', Object.assign({ recibido:n, llegaron:n, objetivo:n, fac_piezas:n, fac_read:d.read_id }, extra||{}));
   toast(`✓ ${l.producto}: ${n===1?'llegó':'llegaron'} ${fmtQty(n,'Pz')} ${n===1?'pieza':'piezas'}${f>0?` · faltan ${fmtQty(f,'Pz')} para la OC`:''}`, 4000);
 }
-function pdBFacNo(){ const f=S.pdForm; if(!f || f.kind!=='fac_cajas') return; S.pdForm={ sku:f.sku, kind:'faltante', motivo:null, pz:false }; pdBRerender(); }
+function pdBFacOtra(){ const f=S.pdForm; if(!f || f.kind!=='fac_cajas') return; S.pdForm={ sku:f.sku, kind:'faltante', motivo:null, pz:false }; pdBRerender(); }
 function pdBLeyoNo(){ const f=S.pdForm; if(!f || f.kind!=='leyo_oc') return; S.pdForm={ sku:f.sku, kind:'excedente', motivo:null, pz:false }; pdBRerender(); }
 function pdBKgCorregir(){ if(!S.pdForm) return; S.pdForm.sep=null; pdBRerender(); }
 // Excedente autorizado por compras (EXC_AUT_HUBS): a small muted link, never a main button
@@ -4074,7 +4074,7 @@ function pdBAutConfirmar(sku){
 function pdBCaja(sku, paquetes){
   const f=S.pdForm, l=S.lines.get(sku); if(!f || !f.caja || !l) return;
   const P=pdObjDe(sku), n=f.caja.n, cp={ tecleado:n, caja:f.caja.c, respuesta:paquetes?'paquetes':'piezas' }, cx=pdFacCajas(sku);
-  if(!paquetes && cx && cx.n===n) return pdBFacSi(sku, { caja_pregunta:cp }); // said No, then typed the invoice's number as pieces
+  if(!paquetes && cx && cx.n===n) return pdBFacSi(sku, { caja_pregunta:cp }); // «Llegó otra cantidad», then typed the invoice's number as pieces
   if(paquetes){ pdMarcar(sku, 'completo', { recibido:P, caja_pregunta:cp }); toast(`✓ Completo · ${l.producto}: ${fmtQty(P,l.kgpz)} piezas`); }
   else { pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n), caja_pregunta:cp }); toast(`✓ ${l.producto}: llegaron ${fmtQty(n,l.kgpz)} ${unitOf(l.kgpz)}`); }
 }
@@ -8185,7 +8185,7 @@ function demoGenerar(){
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
       `${ls[6].producto}: OC 18 con Cajas 18 → Pedido 18 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
-      `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8. Si en vez tocas Faltante: «La factura dice 1 · ¿Llegó 1 pieza?» → Sí = recibido 1, la factura cobra 1, nada en el formato de devolución; No = escribir otra cantidad`,
+      `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8. Si en vez tocas Faltante: «La factura dice 1 · ¿Llegó 1 pieza?» → Sí = recibido 1, la factura cobra 1, nada en el formato de devolución; «No, 8 piezas» = Completo; «Llegó otra cantidad» = escribirla`,
       `${ls[8].producto}: la factura lee 1 (Cajas 2: no cuadra) → objetivo 1; llegaron 16 → Excedente → escribe 16 → «La factura dice 1, la OC dice 16 · ¿Se están recibiendo 16 piezas?» → Sí = Completo 16. Si contestas Completo (1), en la recepción cerrada «Corregir lo recibido» acepta hasta 16`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
