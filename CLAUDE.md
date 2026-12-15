@@ -292,6 +292,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   the closing pop-up's «Revisa la factura» block say «La factura leyó n, llegaron m: revisa la factura». Before, Recibido stayed at
   the invoice's number and ordered pieces were sent back. `facComparar`/`facCierre` add `leyo_menos` (`facLeyoMenos`) and the
   report's «Revisión factura» says it (`facLineaTxt`); not in `flagged`. Modo prueba: «Lácteos Prueba» line 10 (OC 10, reads 6, 11 arrive).
+  **A total equal to the OC isn't an excedente (2026-12-14, Jose):** `pdBExcFac` asks «La factura dice n, la OC dice P · ¿Se
+  están recibiendo P piezas?» (`S.pdForm.kind='leyo_oc'`): Sí (`pdBLeyoSi`) = marca **completo** {recibido:P, llegaron:P,
+  factura_leyo, oc_confirmada} (`pdBRows` reads it like the excedente case: Recibido = OC, `facLeyo`, «Completo · P · la
+  factura leyó n: revisa la factura»); No (`pdBLeyoNo`) = back to typing. **Corregir** (`rvCorrGuardar`) on such a line accepts up
+  to the OC: = OC → completo, between → excedente with `factura_leyo` (Faltante vs the OC); before, anything above the invoice
+  saved the invoice's number (GEPP: «Corregir» to 8 saved 1 six times). `correccion.despues` = the new Recibido.
+  Modo prueba: «Refrescos Prueba» line 9 (toronja, OC 16 Cajas 2 reads 1).
 - **Cantidad 0 / lectura mala (2026-12-09, CH Guadalupe D&D: 44 of 47 rows read 0 with no flag → line targets 0, the physical
   check expected nothing; Elieth deleted the reception and rescanned).** `facComparar`: a row reading 0 counts as not read
   (`sinQ`): Pz line → duda «La cantidad no se leyó» (never «Son 0 piezas»), Kg/pack → revisar with facturado null. Half or more
@@ -357,6 +364,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   240/24, Dove 180/15, Escudo 72/3), so a case of N packs would look the same; Arca/FEMSA write Cajas = Pedido. Anything else
   falls through as before. `lineas_todas` adds `cajas_oc`. Jose pastes
   `proveedor/apps-script.gs` and deploys a new version; until then no line has `cajas`. Modo prueba: «Refrescos Prueba» line 7.
+  **Invoice in cases (2026-12-14, Jose; GEPP Zapopan 11 Dec: 7 Up / Manzanita Sol 2.5L, OC 8, Cajas 1, a sure «1» read →
+  target 1, the 8 that arrived could only be recorded as 1):** `facComparar`, on a Pz line that isn't an N-pack: the read total =
+  the OC's Cajas exactly, and Pedido a bigger multiple of it → facturado = read × (Pedido ÷ Cajas), no question; `cajas_oc
+  {cajas, caja}`, `factura_imprime` = the read («8 pz (la factura imprime 1)»). Any other number stays as read; typed quantities
+  and 0 reads are never scaled. Live data: GEPP/Arca write Cajas = their case (Pepsi 2.5L 8 / 1). Modo prueba: «Refrescos
+  Prueba» line 8 (lima, OC 8 Cajas 1 reads 1).
 - **Excedente autorizado por compras (2026-12-11, Jose)** — CH Guadalupe only (`EXC_AUT_HUBS`, `excAutOk`: modo botones, not a
   reposición; test-hub on localhost; Modo prueba only when the hub picked is CH Guadalupe). A small muted link
   «Excedente autorizado por compras» (`pdBAutLink`, `.exc-aut-link`) under a line answered Excedente that sends something back

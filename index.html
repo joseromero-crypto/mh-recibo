@@ -3548,7 +3548,9 @@ function pdBRows(){
       cambio:!!(d && PD_MARCA[d.marca] && !valid && !pk.falta), pend:!valid, dif:false, estado:'Por revisar',
       facPrimero:!!fm, obj:T, fac:o.fac, deMas:o.de_mas||0, nofac:!!o.nofac, revisarFac:o.revisar||null, faltFis:0, sinFac:false, autoNofac:false };
     if(valid){
-      if(d.marca==='completo'){ r.rec=T; }
+      if(d.marca==='completo'){ r.rec=T;
+        // «La factura dice n, la OC dice P: ¿se están recibiendo P?» Sí (pdBLeyoSi, 2026-12-14): the whole OC, not the invoice's number
+        if(d.factura_leyo!=null && d.llegaron!=null && fm && !o.nofac && !o.revisar && T<P){ r.llegaron=round2(Number(d.llegaron)||0); r.rec=Math.min(r.llegaron, P); r.facLeyo=T; } }
       else if(d.marca==='excedente'){
         // Kg with the weight typed: received up to the tolerance, the rest goes back (exc, like the blind count). Older
         // answers (no weight) keep the flag: Recibido = OC
@@ -3690,6 +3692,7 @@ function pdBResTxt(r){
   if(r.pns) return r.fsp ? 'Viene en la factura pero no en la OC: regrésalo y que lo quiten de la factura' : 'No viene en la orden: no se recibe, regrésalo al camión';
   if(r.autoNofac) return `No viene en la factura · faltan ${H(r.falt)} para la OC`;
   const sf=r.sinFac?'Llegó sin facturar · ':'';
+  if(r.marca==='completo' && r.facLeyo!=null) return sf+`Completo · ${H(r.rec)} · la factura leyó ${T(r.facLeyo)}: revisa la factura`;
   if(r.marca==='completo') return sf+`Completo · ${H(r.rec)}`+(r.falt>0?` · la OC pedía ${T(r.pedido)}: faltan ${T(r.falt)} (no facturadas)`:'');
   if(r.marca==='excedente' && r.autorizo) return sf+`Recibiste ${H(r.rec)} · ${T(r.excAut)} de más, autorizado por compras (${escapeHtml(r.autorizo)})`;
   if(r.marca==='excedente' && r.facLeyo!=null) return sf+`La factura leyó ${T(r.facLeyo)}, llegaron ${H(r.llegaron)}: revisa la factura · recibiste ${H(r.rec)}`
@@ -3777,6 +3780,10 @@ function pdBLineHtml(r){
       return h+'</div>';
     }
     else if(f.kind==='autorizado') return h+pdBAutHtml(r, f, P)+'</div>';
+    else if(f.kind==='leyo_oc') return h+`<div class="pdb-packq" style="margin-top:10px"><div class="pdb-pns"><b>La factura dice ${lim(f.fac)}, la OC dice ${lim(f.P)}</b>Escribiste ${lim(f.P)}: lo mismo que pide la OC. No es excedente.</div>
+        <div class="sep-q" style="margin-top:10px">¿Se están recibiendo ${r.pack?lim(f.P):q(f.P)+' '+(r.kgpz==='Kg'?'kg':'piezas')}?</div>
+        <div class="pdb-btns"><button class="btn btn-primary btn-main" onclick="pdBLeyoSi('${sk}')">Sí, se reciben ${lim(f.P)}<small>completo · se revisa la factura</small></button>
+        <button class="btn btn-secondary btn-main" onclick="pdBLeyoNo()">No<small>escribir otra cantidad</small></button></div></div></div>`;
     else if(kg && (f.kind==='faltante' || f.kind==='excedente')){
       // Kg: the exact weight decides (pdBKgGuardar); beyond the tolerance, separate the excess first
       if(f.sep) return h+`<div class="pdb-pns"><b>Excede por más de ${Math.round(PD_KG_EXC*100)}% vs lo solicitado por compras</b>Llegaron ${q(f.sep.n)} kg y se pidieron ${q(P)} kg: recibe ${q(f.sep.lim)} kg y regresa el excedente, <b style="display:inline;font-size:inherit">${q(f.sep.dev)} kg</b>, al proveedor.</div>
@@ -3986,10 +3993,19 @@ function pdBExcFac(sku, n, extra){
   if(n<T){ pdMarcar(sku, 'faltante', Object.assign({ recibido:n, llegaron:n, faltan:round2(T-n) }, x)); toast(`✓ ${l.producto}: ${n>0?`llegaron ${t(n)}`:'no llegó'}`); return; }
   if(n===T){ pdMarcar(sku, 'completo', Object.assign({ recibido:T }, x)); toast(`✓ Completo · ${l.producto}`); return; }
   if(!b){ pdMarcar(sku, 'excedente', Object.assign({ recibido:T, llegaron:n }, x)); toast(`✓ ${l.producto}: recibe ${t(T)} · lo de más regrésalo al camión`, 4000); return; }
+  // Exactly the OC (2026-12-14, Jose; GEPP Zapopan 7 Up 2.5L: invoice read 1 case, 8 arrived as ordered): not an excedente.
+  // Ask «La factura dice n, la OC dice P: ¿se están recibiendo P?» → Sí = Completo with the whole OC (pdBLeyoSi).
+  if(n===b.P){ S.pdEdit=sku; S.pdForm={ sku, kind:'leyo_oc', fac:b.fac, P:b.P, extra:x }; pdBRerender(); return; }
   const rec=Math.min(n, b.P), dev=round2(n-rec);
   pdMarcar(sku, 'excedente', Object.assign({ recibido:rec, llegaron:n, factura_leyo:b.fac }, x));
   toast(`✓ ${l.producto}: recibe ${t(rec)}${dev>0?` · regresa ${t(dev)} al camión`:''} · La factura leyó ${t(b.fac)}, llegaron ${t(n)}: revisa la factura`, 6000);
 }
+function pdBLeyoSi(sku){
+  const f=S.pdForm, l=S.lines.get(sku); if(!f || f.kind!=='leyo_oc' || !l) return;
+  pdMarcar(sku, 'completo', Object.assign({ recibido:f.P, llegaron:f.P, factura_leyo:f.fac, oc_confirmada:true }, f.extra||{}));
+  toast(`✓ Completo · ${l.producto}: ${pkPlano(f.P,pdLineaPk(l))} · revisa la factura`, 4000);
+}
+function pdBLeyoNo(){ const f=S.pdForm; if(!f || f.kind!=='leyo_oc') return; S.pdForm={ sku:f.sku, kind:'excedente', motivo:null, pz:false }; pdBRerender(); }
 function pdBKgCorregir(){ if(!S.pdForm) return; S.pdForm.sep=null; pdBRerender(); }
 // Excedente autorizado por compras (EXC_AUT_HUBS): a small muted link, never a main button
 function pdBAutLink(r){
@@ -4397,19 +4413,23 @@ async function rvCorrGuardar(i){
     // Without it the mark carried no pack data and stayed invalid (Contry, Alpura 4 Pack, 2026-11-24: saved four times).
     const pk=pdPackInfo(l), en=pk.falta && n>0 && packEnDe(n, l.esperado, pk.n);
     if(en) pdPackSet(l, en.en, 'conteo', en.exacto); else if(pk.falta) pdPackSet(l, pdPackHeredado()||'piezas', 'supuesto', false);
-    const P=pdObjDe(sku), prev=pdMarcas().get(sku), pm=prev&&prev.detalle.marca;
-    if(l.kgpz==='Kg' && n>P) pdMarcar(sku, 'excedente', { recibido:n, llegaron:n, tolerancia:PD_KG_EXC, post_cierre:true });
+    const P=pdObjDe(sku), prev=pdMarcas().get(sku), pm=prev&&prev.detalle.marca, fb=pdFacBajo(sku);
+    // The invoice read less than the OC (2026-12-14, GEPP Zapopan: read 1, OC 8, «Corregir» to 8 saved 1 six times): above the
+    // invoice's number counts up to the OC, with «La factura leyó n» like pdBExcFac. The whole OC = Completo, never excedente.
+    if(fb && n>P) pdMarcar(sku, n===fb.P?'completo':'excedente', { recibido:n, llegaron:n, factura_leyo:fb.fac, post_cierre:true });
+    else if(l.kgpz==='Kg' && n>P) pdMarcar(sku, 'excedente', { recibido:n, llegaron:n, tolerancia:PD_KG_EXC, post_cierre:true });
     else if(n>=P) pdMarcar(sku, pm==='excedente'?'excedente':'completo', { recibido:P, post_cierre:true });
     else if(pm==='rechazo') pdMarcar(sku, 'rechazo', { recibido:n, rechazadas:round2(P-n), motivo:prev.detalle.motivo, post_cierre:true });
     else pdMarcar(sku, 'faltante', { recibido:n, llegaron:n, faltan:round2(P-n), post_cierre:true });
     const rows=pdRows();
     if(rows.some(x=>x.pend)) throw new Error('la orden cambió: hay productos por revisar');
+    const nueva=rows.find(x=>x.sku===sku), desp=nueva?nueva.rec:Math.min(n,P);
     const csv=pdBuildReportCsv(rows, receptoresDeSesion());
     await sbUpload(I.reporte, csv, 'text/csv; charset=utf-8');
     const det=Object.assign(pdCerrarDetalle(rows, I.reporte, receptoresDeSesion(), I.orden_cambio_ignorado),
-      { correccion:{ sku_key:sku, producto:l.producto, antes:r.rec, despues:Math.min(n,P) } });
+      { correccion:{ sku_key:sku, producto:l.producto, antes:r.rec, despues:desp } });
     const ev=makeEvent('cerrar', { detalle:det }); recordEvent(ev); S.closedInfo=closedState(); await flushAndWait();
-    toast(`✓ ${l.producto}: recibido ${pkPlano(Math.min(n,P),pdLineaPk(l))}`, 3500);
+    toast(`✓ ${l.producto}: recibido ${pkPlano(desp,pdLineaPk(l))}`, 3500);
     // The CSV goes in by hand: the storage CDN can still serve the old report for a while after an overwrite
     openRecepcion(Object.assign({ ts:I.ts, fecha:I.fecha, hub:I.hub, area:I.area, session_id:I.session_id, receptor:I.receptor }, det), from, { recomparar:true, csv });
   }catch(e){
@@ -5779,10 +5799,18 @@ function facComparar({ lines=[], todas=[], rows=[], picks={}, porNombre=true }){
     const kg=(t.kgpz||l.kgpz)==='Kg', pn=packN(l.producto, l.kgpz);
     const x={ sku_key:sku, producto:l.producto, kgpz:kg?'Kg':'Pz', pedido, recibido, filas:rs.map(r=>r.sourceRow) };
     const tq=r=>picks['q'+r.sourceRow]!=null && Number(picks['q'+r.sourceRow])>=0 ? Number(picks['q'+r.sourceRow]) : null;
-    let qs=rs.map(r=>tq(r)!=null?tq(r):r.piezas), duda=[];
+    let qs=rs.map(r=>tq(r)!=null?tq(r):r.piezas), duda=[], cajasLeyo=null;
     if(!kg && !pn){
-      duda=rs.filter(r=>tq(r)==null && (sinQ(r) || r.quantityOk===false));
       const tot=a=>a.every(v=>v!=null)?facR2(a.reduce((s,v)=>s+Number(v),0)):null;
+      // Invoice in cases (2026-12-14, Jose; GEPP Zapopan 11 Dec: 7 Up / Manzanita Sol 2.5L, OC 8 with Cajas 1, the invoice read
+      // a sure «1», the line targeted 1 and the 8 that arrived could only be recorded as 1). The read equals the OC's Cajas and
+      // the OC is a bigger multiple of it → the invoice billed cases: read × (OC ÷ Cajas). Only that exact match: other small
+      // numbers stay as read. Typed quantities are never scaled.
+      const cj=Number(l.cajas), ocq=Number(l.esperado);
+      if(cj>0 && ocq>cj && ocq%cj===0 && !rs.some(r=>tq(r)!=null || sinQ(r)) && tot(qs)===cj){
+        const k=ocq/cj; qs=qs.map(v=>facR2(Number(v)*k)); cajasLeyo=cj; x.cajas_oc={ cajas:cj, caja:k };
+      }
+      duda=cajasLeyo!=null ? [] : rs.filter(r=>tq(r)==null && (sinQ(r) || r.quantityOk===false));
       if(duda.length && pedido>0){
         if(tot(qs)===pedido){ duda=[]; x.cantidad_oc=true; }
         else if(duda.length===1){ const i=rs.indexOf(duda[0]), A=facAltPz(duda[0]);
@@ -5798,6 +5826,7 @@ function facComparar({ lines=[], todas=[], rows=[], picks={}, porNombre=true }){
     // factura_imprime: what the invoice printed when it isn't the Retool count (Invoice Reader contract 1, `facturaImprime`;
     // null = same number). piezasSueltas (older reads) is never read: one pack = one piece (2026-12-08).
     if(rs.some(r=>r.facturaImprime!=null && r.piezas!=null)) x.factura_imprime=facR2(rs.reduce((s,r)=>s+Number(r.facturaImprime!=null?r.facturaImprime:r.piezas)||0,0));
+    if(cajasLeyo!=null) x.factura_imprime=cajasLeyo; // «8 pz (la factura imprime 1)»
     if(pn){ x.pack_n=pn;
       // pack_retool: every row says it counted paquetes (Invoice Reader ≥ faf84a4). Only then can the invoice settle paquetes vs piezas.
       if(rs.every(r=>r.retoolUnit==='paquete')) x.pack_retool=true; }
@@ -8098,10 +8127,12 @@ function demoGenerar(){
       P('7501055354900','Refresco original vidrio Coca Cola 235ml (12-pack)',24,'2442'), P('7509990000189','Huevo blanco Prueba caja 18pz',4,'HU18'),
       P('7501055300075','Refresco lata Coca Cola 355ml',24,'59'), P('7509990000622','Agua mineral Prueba 355ml (6-pack)',12,'AG06'),
       // Cajas (2026-12-11): Pedido 18, Cajas 18 → 18 paquetes without asking (Arca Ciel 600ml 6-pack)
-      Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:18 })];
+      Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:18 }),
+      // Invoice in cases (2026-12-14, GEPP Zapopan): OC 8, Cajas 1, the invoice reads 1 → 8 pz. OC 16, Cajas 2, reads 1 → stays 1
+      Object.assign(P('7509990000646','Refresco lima Prueba 2.5L',8,'RL25'), { cajas:1 }), Object.assign(P('7509990000653','Refresco toronja Prueba 2.5L',16,'RT25'), { cajas:2 })];
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
     const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', facturaImprime:k&&k>1?n*k:null });
-    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 18)];
+    const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 18), invRow(8, ls[7], 1), invRow(9, ls[8], 1)];
     // A second invoice (another order's) photographed with this one: 24 more cans on photo 2 (Cumbres, Qualtia 2026-11-24)
     rows.forEach(x=>x.photo=1); rows.push(Object.assign(invRow(6, ls[4], 24, pk(24,0)), { photo:2 }));
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-refrescos', rec:{ supplier:prov, printed_supplier:'REFRESCOS PRUEBA SA DE CV', reference:'R-'+int(10000,99999)+' / R-'+int(10000,99999), totals_ok:true, warnings:[], rows } });
@@ -8110,13 +8141,16 @@ function demoGenerar(){
       it({ code:ls[2].codigo, producto:ls[2].producto },{ llego:1, tipo:'menos', nota:'Llegó 1 paquete' }),
       it({ code:ls[3].codigo, producto:ls[3].producto },{ llego:4, tipo:'ok' }), it({ code:ls[4].codigo, producto:ls[4].producto },{ llego:24, tipo:'ok' }),
       it({ code:ls[5].codigo, producto:ls[5].producto },{ llego:2, tipo:'ok', nota:'No viene en la factura: 2 paquetes' }),
-      it({ code:ls[6].codigo, producto:ls[6].producto },{ llego:18, tipo:'ok', nota:'18 paquetes' })];
+      it({ code:ls[6].codigo, producto:ls[6].producto },{ llego:18, tipo:'ok', nota:'18 paquetes' }),
+      it({ code:ls[7].codigo, producto:ls[7].producto },{ llego:8, tipo:'ok', nota:'1 caja de 8' }), it({ code:ls[8].codigo, producto:ls[8].producto },{ llego:16, tipo:'ok', nota:'2 cajas de 8' })];
     const espera=[`${ls[0].producto}: OC 36, la factura cobra 3 paquetes → Factura 3 paquetes (la factura imprime 36), sin pregunta; Completo → la factura no cobra nada de más`,
       `${ls[1].producto}: 61 paquetes, sin pregunta (nunca «= piezas»)`,
       `${ls[2].producto}: 2 paquetes por la factura → Faltante: 1 paquete (solo se escribe en paquetes) → la factura cobra 1 paquete que no llegó`,
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
       `${ls[6].producto}: OC 18 con Cajas 18 → Pedido 18 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
+      `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8`,
+      `${ls[8].producto}: la factura lee 1 (Cajas 2: no cuadra) → objetivo 1; llegaron 16 → Excedente → escribe 16 → «La factura dice 1, la OC dice 16 · ¿Se están recibiendo 16 piezas?» → Sí = Completo 16. Si contestas Completo (1), en la recepción cerrada «Corregir lo recibido» acepta hasta 16`,
       'La lectura trae dos folios: pregunta cuáles fotos son de esta orden. Solo la Foto 1 → no cobra nada de más; las dos → cobra 24 latas de más'];
     ent.pc={ key:'pc', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
   }

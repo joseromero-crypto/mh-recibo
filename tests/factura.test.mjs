@@ -275,6 +275,27 @@ test('quantity re-checked with the picked product (CH Guadalupe D&D Carlos V 202
   assert.deepEqual(facRecalcPares([row], c.lineas, () => ''), [{ sourceRow: 38, sku: '' }]);
 });
 
+test('invoice in cases = the OC\'s Cajas (GEPP Zapopan 2026-12-11: 7 Up 2.5L OC 8, Cajas 1, read 1)', () => {
+  const L = (k, p, e, cajas) => ({ sku_key: k, barcode: k, producto: p, kgpz: 'Pz', esperado: e, cajas });
+  const R = (sourceRow, k, piezas, extra = {}) => ({ sourceRow, matchKeys: [k], piezas, confident: true, quantityOk: true, productName: 'P', printedCodes: [], candidates: [], ...extra });
+  const lines = [L('7501022014639', 'Refresco 7 Up 2.5L', 8, 1), L('7501022015551', 'Refresco Manzanita Sol 2.5L', 8, 1), L('7501022014585', 'Refresco 7 Up 600ml', 12, 1),
+    L('7501055300075', 'Refresco Coca Cola 2.5L', 16, 2), L('7501086801138', 'Agua natural Epura 5L', 28)];
+  // read = Cajas → OC pieces, «la factura imprime» keeps the read number; read = OC stays; no Cajas stays
+  let c = facComparar({ lines, rows: [R(3, '7501022014639', 1), R(8, '7501022015551', 1, { quantityOk: false }), R(9, '7501022014585', 12), R(10, '7501055300075', 2), R(11, '7501086801138', 1)] });
+  assert.deepEqual(c.lineas.map(x => [x.facturado, x.factura_imprime, x.revisar, x.de_mas]),
+    [[8, 1, undefined, 0], [8, 1, undefined, 0], [12, undefined, undefined, 0], [16, 2, undefined, 0], [1, undefined, undefined, 0]]);
+  assert.deepEqual(c.lineas[0].cajas_oc, { cajas: 1, caja: 8 });
+  assert.equal(c.dudas.length, 0); assert.equal(c.piezas.facturadas, 45);
+  // other small numbers stay as read (1 on Cajas 2), a typed quantity is never scaled, a 0 is still unread
+  c = facComparar({ lines, rows: [R(10, '7501055300075', 1), R(3, '7501022014639', 1)], picks: { q3: 1 } });
+  assert.deepEqual(c.lineas.map(x => [x.facturado, x.cajas_oc]), [[1, undefined], [1, undefined]]);
+  c = facComparar({ lines, rows: [R(3, '7501022014639', 0)] });
+  assert.deepEqual([c.lineas[0].revisar, c.dudas.length], ['cantidad', 1]);
+  // Cajas = OC (Arca writes it so) or OC not a multiple: never scaled
+  c = facComparar({ lines: [L('1', 'X 600ml', 12, 12), L('2', 'Y 1L', 10, 3)], rows: [R(1, '1', 12), R(2, '2', 3)] });
+  assert.deepEqual(c.lineas.map(x => x.facturado), [12, 3]);
+});
+
 test('unsure quantity (Avícola, Bachoco Huevo 2026-11-25): the OC settles it, else the auxiliar does', () => {
   const L = (k, p, e) => ({ sku_key: k, barcode: k, producto: p, kgpz: 'Pz', esperado: e });
   const lines = [L('7501101525018', 'Huevo blanco Bachoco caja 18pz', 40), L('7501101525513', 'Huevo blanco Bachoco caja 30pz', 20), L('7501101524202', 'Huevo 12pz', 30)];
