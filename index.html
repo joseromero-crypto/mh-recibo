@@ -7158,7 +7158,7 @@ async function admCalendario(el, m='admin'){
     if(e.tipo==='admin' && d.accion==='reabrir') r.cerrada=null;   // events come in id order: latest wins
     if(e.tipo==='admin' && d.accion==='borrar') r.borrada=true;
     if(e.tipo==='parcial'){ r.parciales++; r.partes.push(Object.assign({ ts:e.ts, fecha:e.fecha, hub:st.hub, area:e.area, receptor:e.receptor, session_id:e.session_id, parcial:true }, d)); }
-    if(e.tipo==='abrir' && d.lineas) r.lineas=d.lineas;
+    if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.lineas) r.lineas=d.lineas; // a file loaded again changes the total: latest wins
     if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.envio) r.envio=d.envio; // latest snapshot: «Cerrar recepción» opens it
   }
   try{ await entLoad(); }catch(_){ ENT.sinTabla=true; } // entradas en el sistema: never blocks the calendar
