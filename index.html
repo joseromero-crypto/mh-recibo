@@ -5637,11 +5637,18 @@ function fdrIdQuitar(){ if(FDR_ID) URL.revokeObjectURL(FDR_ID); FDR_ID=null; fdr
 function fdrImprimir(){ document.body.classList.add('fdr-print'); window.print(); }
 function fdrCerrar(){ idCamCerrar(); const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
 window.addEventListener('afterprint', ()=>document.body.classList.remove('fdr-print'));
-function descargarReporte(){
-  const blob=new Blob(['﻿'+RV.csv], { type:'text/csv;charset=utf-8' });
-  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=RV.info.reporte.split('/').pop();
-  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+// Downloads always carry the same columns in the same order (2026-12-16, Jose: tech builds Retool's upload on them), whatever
+// the stored report has: supplier = PD_REPORT_COLS + FAC_COLS (blank without an invoice review; older reports lack some),
+// CH = REPORT_COLS + «Entregas» («1: 5 · 2: 4», instead of one «Entrega n» column per partial close), parcial = PARCIAL_COLS.
+// Changing any of these lists changes what Retool receives: tell tech first.
+function reporteCsvFijo(csv){
+  const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }), f=p.meta.fields||[];
+  const pd=f.includes('Pedido'), parcial=f.includes('Recibido acumulado'), ent=f.filter(k=>/^Entrega \d+$/.test(k));
+  const cols=pd?PD_REPORT_COLS.concat(FAC_COLS):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
+  const val=(r,k)=>k==='Entregas'?ent.map(e=>`${e.slice(8)}: ${r[e]||'0'}`).join(' · '):r[k];
+  return [cols].concat((p.data||[]).map(r=>cols.map(k=>val(r,k)))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
+function descargarReporte(){ downloadText(RV.info.reporte.split('/').pop(), reporteCsvFijo(RV.csv)); }
 /* FACTURA-PURE:BEGIN — invoice vs OC vs recibido (facturaProveedor-plan §7). No DOM, no globals: tests/factura.test.mjs
    evals this block. We pay only what was ordered AND received, in pieces (the read has no prices). */
 // Exactly Invoice Reader's normCode (lean/match.ts): uppercase, keep 0-9A-Z, strip leading zeros of all-digit codes.
@@ -7304,7 +7311,7 @@ async function admCalBorrar(i){
 }
 async function admDescargar(i){
   const c=_admRecep[i].cerrada;
-  try{ downloadText(c.reporte.split('/').pop(), await sbFetch(c.reporte)); }catch(e){ toast('No se pudo descargar'); }
+  try{ downloadText(c.reporte.split('/').pop(), reporteCsvFijo(await sbFetch(c.reporte))); }catch(e){ toast('No se pudo descargar'); }
 }
 async function admReabrir(i){
   const r=_admRecep[i];

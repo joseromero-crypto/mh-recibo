@@ -741,6 +741,11 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Recepciones (closed view): tabs Diferencias (default) / Sin diferencia / Todos (`RV.f.vista`, `rvDistinto`), not on
   parciales. Diferencias = Recibido ≠ Enviado, so scale variances count (unlike `isDelta`): they must be typed, not
   approved with the rest. A search, or the fecha corta/dañadas and estado filters, look at all products.
+- **Reception CSV downloads have fixed columns (2026-12-16, Jose: tech builds Retool's upload on them).** `reporteCsvFijo`
+  runs at download (closed view, Admin → Recepciones), so old reports come out the same too: supplier = `PD_REPORT_COLS` +
+  `FAC_COLS` (24, blank when there's no invoice review), CH = `REPORT_COLS` + «Entregas» (20; «1: 5 · 2: 4» replaces the
+  stored `Entrega n` columns), parcial = `PARCIAL_COLS` (15). Stored files are unchanged. Never add, rename or reorder a
+  column without telling tech first.
 - Judgement calls: upload warnings (§5.2) are inline buttons, not modals; Corregir is inline; Sin código /
   Pendientes / Canastas / Revisar ahora are dismissable sheets; scans shorter than 4 chars are ignored; a scanner
   burst (≥8 digits) in the quantity field becomes a new scan; without a file an unknown code can be registered as
