@@ -667,13 +667,24 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   is not in `catalogo`. Raw files: `{base}.csv` (= `csvPath`, as before), `{base}__2.csv`…; envío JSON adds `csvPaths`,
   `archivos`, `sourceFile` = names joined « + »; `abrir`/`reemplazo` detalle `csvs`, `archivos`. Borrar (Inicio, Calendario)
   deletes every `csvPaths`. Modo prueba: Archivos → «Cargar en 2 archivos (salida en 2 días)» (`demoEnvioPartido`).
+- **A file chosen during an open reception is added by default (2026-12-17, Jose; Condesa Abarrotes 2026-12-16: a 1-product
+  export replaced the 364-product file during the final review → 360 false differences, 18 with the right file).** Inicio's
+  button is a link «Agregar o corregir archivo» while a reception is open. `preguntaArchivo` (in `doUpload`): says how many
+  products each file has and how many already scanned would stay out → Agregar (default) | Reemplazar y dejar fuera n | Es otro
+  envío (close first; a new reception when nothing was scanned and it's from an earlier day) | «Seguir con el archivo que ya
+  está» when it adds nothing (nothing uploaded). Nothing scanned, same day, no product lost → replaced with no question.
+  `envioComparar`/`envioJuntar` (`/* ENVIO-PURE */`, `node tests/envio.test.mjs`) go by each product's «Actualización envío»: a
+  salida already counted → ignored; same day, later → corrected quantity; another day → asked (sumar | la más reciente). Summed
+  lines keep `salidas` so the same file never adds twice. Envío JSON `agregado_a` (path it was added to; `csvPaths` = only the
+  new files), event `reemplazo` with `agregado:true`, `nuevos`, `lineas` = the total. The old-file message (`staleCheck`) asks
+  «¿Sigues recibiendo el mismo envío?» (Sí, continuar | No, es otro envío → `openSubir(true)`, closing offered first). Modo
+  prueba: Archivos → Solo el día 1 / Solo el día 2 / Archivo de 1 producto. Temporary until envíos are read automatically.
 - Upload warning `sin_salida` (2026-11-24, San Nicolás): units in «Envío (nro. de unidades)» but «Envío (peso neto o piezas por
   unidad)» and «Envío (kg o pz)» blank = Retool never computed the salida. Lists the products (no quantities, blind count) and
   copies a message for CH (`copiarSinSalida`). Message only: the line stays out of the envío, nothing is filled in. «Continuar
   sin corregir» lets the upload go on.
-- Session reuse (§6.7): sin-archivo reception → always reused; open reception with scans → modal "Reemplazar y
-  conservar" (same `session_id`, `reemplazo` event) or "Primero cerrar" (→ Resumen); open + no scans + same day →
-  silent replace; otherwise new session + `abrir`.
+- Session reuse (§6.7): sin-archivo reception → always reused; closed or none → new session + `abrir`; open → the question
+  above (`preguntaArchivo`): add or replace keep the `session_id` (`reemplazo` event), "Primero cerrar" → Resumen.
 - Every event has a client `detalle.uid`; `addEvents` dedupes by it. Outbox `mr_outbox` (server-rejected rows →
   `mr_outbox_failed`), mirror `mr_session_{slug}_{area}_{fecha}`. `fold()` sums `scan` + `ajuste` per `sku_key`.
 - Event kinds: `scan` (detalle: esperado true/false/null, kgpz, reatribuido_de, sobrante, hermano_revisado),
