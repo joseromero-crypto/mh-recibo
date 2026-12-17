@@ -5755,7 +5755,11 @@ function reporteCsvFijo(csv){
   const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }), f=p.meta.fields||[];
   const pd=f.includes('Pedido'), parcial=f.includes('Recibido acumulado'), ent=f.filter(k=>/^Entrega \d+$/.test(k));
   const cols=pd?PD_REPORT_COLS.concat(FAC_COLS):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
-  const val=(r,k)=>k==='Entregas'?ent.map(e=>`${e.slice(8)}: ${r[e]||'0'}`).join(' · '):r[k];
+  // One type per column (2026-12-17, Jose: a column mixing numbers and text breaks Retool's upload). Excedente is always «Sí» or
+  // blank, a known quantity moves to Notas; CH's Armado is a number or blank, never «—».
+  const exc=r=>pd && parseNum(r['Excedente'])>0 ? `Excedente devuelto: ${r['Excedente']} ${r['Und']==='Paquete'?'paquetes':r['Und']==='Kg'?'kg':'pz'}` : '';
+  const val=(r,k)=>k==='Entregas'?ent.map(e=>`${e.slice(8)}: ${r[e]||'0'}`).join(' · ')
+    :k==='Excedente'?(exc(r)||r[k]==='Sí'?'Sí':''):k==='Notas'?[r[k], exc(r)].filter(Boolean).join(' · '):k==='Armado'&&r[k]==='—'?'':r[k];
   return [cols].concat((p.data||[]).map(r=>cols.map(k=>val(r,k)))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 function descargarReporte(){ downloadText(RV.info.reporte.split('/').pop(), reporteCsvFijo(RV.csv)); }
