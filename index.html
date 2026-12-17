@@ -1250,7 +1250,8 @@ function positionOf(barcode, producto, so){
 }
 
 /* ════════════════════════════════════════════════════════════════════════════════════
-   MODAL — only where the plan allows one (§6.3 unknown code, §6.7 re-upload, §7.1, §7.2-qty, §7.4, §7.6).
+   MODAL — only where the plan allows one (§6.3 unknown code, §6.7 re-upload, §7.1, §7.2-qty, §7.4, §7.6;
+   Empezar recepción's two checks, pdConfirmaFecha / pdYaRecibida, Jose 2026-12-17).
    Blocking: no backdrop dismiss.
    ════════════════════════════════════════════════════════════════════════════════════ */
 let _modalResolve=null;
@@ -1583,15 +1584,15 @@ async function pdSesiones(slug){
     if(e.tipo==='admin' && d.accion==='borrar') s.borrada=true;
     by.set(e.session_id, s);
   }
-  const abiertas=new Map(), recibidas=new Map(), repos=new Map();
+  const abiertas=new Map(), recibidas=new Map(), repos=new Map(), cerradas=new Map(); // cerradas: pdKey → its closed session
   for(const s of by.values()){
     if(s.borrada) continue;
     if(isRpArea(s.area)){ if(!s.closed) repos.set(s.area, s); continue; } // reposiciones: their own list, never an order's
 
-    if(s.closed){ for(const k of s.ocs) recibidas.set(k, localDateStr(new Date(s.closed))); }
+    if(s.closed){ for(const k of s.ocs){ recibidas.set(k, localDateStr(new Date(s.closed))); cerradas.set(k, s); } }
     else abiertas.set(s.area, s); // newest wins (rows are in id order)
   }
-  return { abiertas, recibidas, repos };
+  return { abiertas, recibidas, repos, cerradas };
 }
 function addDaysStr(ymd, n){ const d=new Date(ymd+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
 
@@ -1802,12 +1803,42 @@ function pdPanelHtml(){
   return h;
 }
 
+// Two checks before a reception is created (Jose, 2026-12-17: empty receptions left open by mistake):
+// (1) an order due PD_DIAS_ANTES+ days from now asks if it really arrived (Contry opened Sigma's OC of the 21st on the 16th);
+// (2) an order another device closed after this screen read the list isn't opened again (Avícola Qualtia: a computer
+// opened the same OC 15 s after the phone closed it).
+const PD_DIAS_ANTES=3;
+async function pdConfirmaFecha(prov, keys){
+  const t=todayStr(), lejos=pdOrdenesDe(prov).filter(o=>keys.has(pdKey(o)) && daysBetween(t, o.fecha_entrega)>=PD_DIAS_ANTES);
+  if(!lejos.length) return true;
+  const n=lejos.length, v=await showModal({ title:`¿Ya llegó ${n===1?'esta orden':'todo esto'} de ${prov}?`,
+    html:lejos.map(o=>`<p><b>${o.num_oc?'OC '+escapeHtml(o.num_oc):'La orden'}</b> es para el <b>${dowCorto(o.fecha_entrega)} ${fechaLarga(o.fecha_entrega)}</b> (faltan ${daysBetween(t, o.fecha_entrega)} días).</p>`).join('')
+      +`<p>Empieza solo si el proveedor ya está aquí con ${n===1?'esta orden':'estas órdenes'}. Revisa la OC en su factura.</p>`,
+    buttons:[{ label:'No ha llegado', value:'no' }, { label:'Sí, ya llegó', value:'si' }] });
+  return v==='si';
+}
+// true = some ticked OC is already in a closed reception: says so, refreshes the list and offers to open that reception
+async function pdYaRecibida(slug, prov, keys){
+  const ses=await pdSesiones(slug), ya=[...keys].filter(k=>ses.cerradas.has(k));
+  if(!ya.length) return false;
+  if(INI.pd && INI.pd.data){ INI.pd.recibidas=ses.recibidas; INI.pd.abiertas=ses.abiertas; INI.pd.repos=ses.repos; }
+  const c=ses.cerradas.get(ya[0]), f=localDateStr(new Date(c.closed)), quedan=keys.size>ya.length;
+  const ocs=pdOrdenesDe(prov).filter(o=>ya.includes(pdKey(o))).map(o=>o.num_oc).filter(Boolean);
+  pdDefaultSel();
+  const v=await showModal({ title:`${ya.length===1?'Esta orden ya se recibió':'Estas órdenes ya se recibieron'} ${f===todayStr()?'hoy':'el '+fechaLarga(f)} a las ${localHM(new Date(c.closed))}`,
+    html:`<p><b>${escapeHtml(prov)}</b>${ocs.length?` · OC ${escapeHtml(ocs.join(', '))}`:''}${c.receptor?` · ${escapeHtml(c.receptor)}`:''}</p><p>No se abrió otra recepción.${quedan?' Si llegó otra orden, márcala y vuelve a empezar.':''}</p>`,
+    buttons:[{ label:'Ver la recepción cerrada', value:'ver', kind:'primary' }, { label:'Volver', value:'no' }] });
+  if(v==='ver') await abrirCerrada(c.id);
+  return true;
+}
 // Empezar recepción (§6.2): re-read the supplier (fresh), write the snapshot = the reception's envío, open Recibir.
 async function pdEmpezar(){
   if(INI.pdBusy || !INI.prov) return;
   const slug=INI.hub, prov=INI.prov, area=pdArea(prov), keys=new Set(INI.ocSel||[]);
   INI.pdBusy=true; renderInicio();
   try{
+    if(!await pdConfirmaFecha(prov, keys)) return;
+    if(await pdYaRecibida(slug, prov, keys)) return;
     const prev=await findActiveEnvio(slug, area);
     if(prev.offline) throw new TypeError('offline');
     if(prev.data && !prev.closed){ toast('Ya hay una recepción abierta de este proveedor: continúala'); INI.active=prev; return; }
@@ -4860,7 +4891,9 @@ async function openRecepciones(pd){
   acoListaConteos(list);
 }
 async function verResumenCerrado(){
-  const sid=INI.active && INI.active.data && INI.active.data.session_id; if(!sid) return;
+  const sid=INI.active && INI.active.data && INI.active.data.session_id; if(sid) return abrirCerrada(sid);
+}
+async function abrirCerrada(sid){
   try{
     const r=await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.cerrar&select=*&order=id.desc&limit=1`);
     if(!r.length){ toast('No se encontró el cierre'); return; }
@@ -8201,12 +8234,12 @@ function demoGenerar(){
   {
     const P=(codigo, producto, pedido, sm)=>linea({ code:codigo, producto }, 0, { sku_marca:sm, pedido, temp:'24' });
     const casos=[['px','Bimbo',hoy,'B',[P('7509990001001','Pan blanco Bimbo prueba 620g',15,'BB01'),P('7509990001002','Medias noches Bimbo prueba 340g',12,'BB02'),P('7509990001003','Conchas Tía Rosa prueba 120g',7,'BB03')]],
-      ['py','Marinela',addDaysStr(hoy,1),'M',[P('7509990002001','Galletas maxitubo Marinela prueba 210g',12,'MM01'),P('7509990002002','Pingüinos Marinela prueba 80g',6,'MM02'),P('7509990002003','Gansito Marinela prueba 150g',5,'MM03')]]];
+      ['py','Marinela',addDaysStr(hoy,5),'M',[P('7509990002001','Galletas maxitubo Marinela prueba 210g',12,'MM01'),P('7509990002002','Pingüinos Marinela prueba 80g',6,'MM02'),P('7509990002003','Gansito Marinela prueba 150g',5,'MM03')]]];
     for(const [key, nombre, fecha, pre, ls] of casos){
       ordenes.push({ num_oc:oc(), proveedor:'Bimbo', fecha_entrega:fecha, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
       invoices.push({ area:pdArea(nombre), read_id:'demo-fac-'+key, rec:{ supplier:'Bimbo', printed_supplier:'BIMBO PRUEBA SA DE CV', reference:pre+'-'+int(10000,99999), totals_ok:true, warnings:[], rows:ls.map((l,i)=>invRow(i+1, l, l.pedido)) } });
       ent[key]={ key, titulo:nombre, prov:nombre, items:ls.map((l,i)=>it({ code:l.codigo, producto:l.producto },{ llego:l.pedido, tipo:i?'ok':'rechazo', nota:i?undefined:'Rechaza 2 por fecha corta' })),
-        espera:[`Compras lo pide como «Bimbo»: Inicio muestra Bimbo y Marinela por separado`,`La lista de facturas propone solo la de ${nombre}; si eliges la otra: «Esta factura parece de otra orden»`,`${ls[0].producto}: 2 rechazadas → Formato de devolución en la recepción cerrada`],
+        espera:[`Compras lo pide como «Bimbo»: Inicio muestra Bimbo y Marinela por separado`,`La lista de facturas propone solo la de ${nombre}; si eliges la otra: «Esta factura parece de otra orden»`,`${ls[0].producto}: 2 rechazadas → Formato de devolución en la recepción cerrada`,...(nombre==='Marinela'?['La OC es para dentro de 5 días: «Empezar recepción» pregunta «¿Ya llegó esta orden de Marinela?» → «Sí, ya llegó»']:[])],
         como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+nombre+'</b> → Empezar recepción → elige su factura.' };
     }
   }

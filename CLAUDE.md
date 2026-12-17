@@ -99,6 +99,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   Pedido (Kg: CH tolerance) → `c.exc` renders «Separa {n} para rechazo» on the card (`pdExcHtml`) with «Ya separé»
   (`detalle.excedente_ok` = n) or «Corregir la cantidad»; n = min(this scan, total − Pedido). Not in the order →
   `notInEnvio` opens the card as «No solicitado · se rechaza» (no modal), same alert with Pedido 0, `detalle.pns`.
+- **Two checks on «Empezar recepción» (2026-12-17, Jose)** — empty receptions were left open by mistake. `pdConfirmaFecha`: a
+  ticked OC due ≥ `PD_DIAS_ANTES` (3) days from now asks «¿Ya llegó esta orden de X?» (No ha llegado | Sí, ya llegó; Contry opened
+  Sigma's OC of 21 Dec on the 16th; the inline date note wasn't enough). `pdYaRecibida`: re-reads `pdSesiones` (`cerradas` = pdKey
+  → closed session); an OC closed on another device after the list was read creates nothing: «Esta orden ya se recibió hoy a las
+  hh:mm» → Ver la recepción cerrada (`abrirCerrada`) | Volver (Avícola Qualtia: a computer opened the same OC 15 s after the
+  phone closed it). Modo prueba: «Marinela» (OC due in 5 days).
 - `pdOrdenDudosa` (3 of the first 5 products not in the order) → advisory banner with contacts + «Volver a leer la
   orden». `pdReleerRecepcion(extraKey)` re-reads the same OCs (`&fresh=1`); a change (or «Agregar a esta recepción»
   for another open OC of the supplier, `S.pdOtras`) writes a new snapshot in the same session + `reemplazo`
