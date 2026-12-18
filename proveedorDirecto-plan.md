@@ -222,8 +222,7 @@ that line alone, plus the last 3 answered; «Pendientes» / «Todos» open the o
 without a code), «Cambiar» edits an answer; a product not in the order is flagged «No solicitado» (no quantity, goes back; «Me equivoqué» undoes it).
 Answers = `confirmacion` with `detalle.marca` (completo|faltante|excedente|rechazo|no_solicitado|quitado), `pedido`,
 `llegaron`/`rechazadas`/`motivo`; latest per sku wins and holds only while Pedido is unchanged. Resumen lists what is left
-to answer, the differences (editable) and «Antes de que se vaya el camión» with «Copiar lista para el sistema» (Código,
-Producto, Recibido for Retool). Report: Excedente column = «Sí» for the flag; `cerrar.modo='botones'`.
+to answer, the differences (editable) and «Antes de que se vaya el camión». Report: Excedente column = «Sí» for the flag; `cerrar.modo='botones'`.
 
 **Factura primero (2026-11-23):** receptions started from today compare the invoice with the OC before the physical
 check; Completo means what the invoice bills (never above Pedido) and OC lines not billed are faltante without asking.

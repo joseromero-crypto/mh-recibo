@@ -4391,15 +4391,6 @@ function pdFinRender(){
     :pend.length?`Falta${pend.length===1?'':'n'} ${pend.length} por contestar`:OUTBOX.length?'Subiendo registros…':(dev.length?'Ya lo regresé: ':'')+(conFac?(dev.length?`cerrar ${isRp()?'reposición':'recepción'}`:isRp()?'Cerrar reposición':'Cerrar recepción'):(dev.length?'cerrar y comparar factura':'Cerrar y comparar contra factura'))}</button>`;
   pdBKeepInput(()=>{ el.innerHTML=h; });
 }
-// Facturar list as Código · Producto · Recibido, tab-separated, to type it in the system
-async function pdCopiarFacturar(rv){
-  const rows=(rv?RV.rows:pdRows()).filter(r=>r.rec>0);
-  // Recibido is what Retool counts: paquetes on a pack line (the piezas go in Und, as a reminder)
-  const txt=['Código\tProducto\tRecibido\tUnd'].concat(rows.map(r=>[r.barcode, r.producto, fmtQty(r.rec,r.kgpz), r.pack?pkU(r.rec,r):unitOf(r.kgpz)].join('\t'))).join('\n');
-  try{ await navigator.clipboard.writeText(txt); }
-  catch(_){ const t=document.createElement('textarea'); t.value=txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-  toast('✓ Lista copiada');
-}
 function pdFreezeOrder(){
   S.resumenOrder=new Map(pdRows().filter(r=>r.dif).sort((a,b)=>(b.pend-a.pend) || Math.abs(b.count-b.pedido)-Math.abs(a.count-a.pedido)).map((r,i)=>[r.sku,i]));
 }
@@ -4459,8 +4450,7 @@ function pdCamionHtml(rows){
   h+=`<div class="info-card"><b>Devolver al proveedor${dev.length?' · '+dev.length:''}</b>${dev.length?dev.map(x=>`<div style="margin-top:4px">${x}</div>`).join(''):'<div class="muted">Nada que devolver.</div>'}</div>`;
   if(fal.length) h+=`<div class="info-card" style="margin-top:8px"><b>Faltan: que no se facture</b>${fal.map(x=>`<div style="margin-top:4px">${x}</div>`).join('')}</div>`;
   h+=`<details class="info-card" style="margin-top:8px"><summary style="cursor:pointer"><b>Facturar · ${fac.length} producto${fac.length===1?'':'s'}</b> <span class="muted">(lo recibido, nunca más de lo pedido)</span></summary>
-    ${fac.map(r=>`<div style="margin-top:4px;display:flex;justify-content:space-between;gap:8px"><span>${escapeHtml(r.producto)}</span><span style="white-space:nowrap;text-align:right"><b>${pkTxt(r.rec,r)}</b>${r.pack?`<br>${pkNota(r.rec,r)}`:''}</span></div>`).join('')}
-    <button class="btn btn-secondary btn-block" style="margin-top:10px;background:var(--c-white)" onclick="pdCopiarFacturar()">Copiar lista para el sistema</button></details>`;
+    ${fac.map(r=>`<div style="margin-top:4px;display:flex;justify-content:space-between;gap:8px"><span>${escapeHtml(r.producto)}</span><span style="white-space:nowrap;text-align:right"><b>${pkTxt(r.rec,r)}</b>${r.pack?`<br>${pkNota(r.rec,r)}`:''}</span></div>`).join('')}</details>`;
   return h;
 }
 function pdRenderResumen(){
@@ -5084,7 +5074,6 @@ function renderRecepcion(){
     ${P||RV.pd?'':`<button class="btn btn-primary btn-block" style="margin-bottom:8px" onclick="openSlackMensaje()">Mensaje para Slack</button>`}
     ${RV.pd&&!P?`<div id="fdr-btn">${fdrBtnHtml()}</div>`:''}
     <button class="btn btn-secondary btn-block" onclick="descargarReporte()">Descargar CSV</button>
-    ${RV.pd&&!P?`<button class="link-btn" onclick="pdCopiarFacturar(true)">Copiar lista para el sistema</button>`:''}
     ${P?'':'<div class="tabs" id="rv-vistas" style="margin:12px 0 0"></div>'}
     <input class="text-input" style="margin-top:12px" placeholder="Buscar producto…" oninput="rvSet('q',this.value)" autocomplete="off">
     <div class="filters">

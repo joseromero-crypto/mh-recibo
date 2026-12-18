@@ -49,7 +49,7 @@ the old invoice).
 - Admin/Comercial → Proveedores: fill rate stays the **original** delivery's; reposiciones are counted apart
   («Repuesto después»), never improve it (Jose). Calendar entradas check skips reposiciones.
 - Credit note / Retool entry: handled by hand on Slack for now (Jose to check). The closed reposición is in Recepciones
-  with «Copiar lista para el sistema» like any supplier reception.
+  like any supplier reception.
 
 ## 4b. Constancia de reposición (2026-12-08, Jose)
 Every reposición close prints a «Constancia de reposición» instead of an FDR, whatever happened: same letterhead and `FDR…`

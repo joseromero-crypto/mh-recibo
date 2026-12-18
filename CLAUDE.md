@@ -155,7 +155,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   Completo / Faltante (llegaron) / Excedente (flag, Recibido = Pedido) / Rechazo (motivo + n). Answers are `confirmacion`
   `detalle.marca`, latest wins while `pedido` is unchanged (`pdMarcas`, `pdBRows` → same row shape as `pdRow`, so `pdRows`,
   cerrar, report, Slack, Recepciones serve both modes). Scan → `pdBScan` (jump to the line, or flag `no_solicitado`).
-  `pdBRenderResumen`; «Copiar lista para el sistema» (`pdCopiarFacturar`). Report Excedente = «Sí». Receptions opened
+  `pdBRenderResumen`. («Copiar lista para el sistema» was removed 2026-12-18, Jose.) Report Excedente = «Sí». Receptions opened
   before keep the count flow.
 - **`detalle.via` (2026-12-11, Jose)** on every modo botones marca (`pdMarcar`): escaneo | nombre | nombre_tras_escaneo | lista
   (Pendientes/Todos) | cierre (closing pop-up), from `S.pdVia` set by `pdBScan`/`pdBPick`. Tracking only; after a week, if hubs
@@ -436,7 +436,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   answered lines stay in place), «Antes de finalizar, regresa al proveedor» (`pdRegresar`: rechazo, de más, no solicitados
   scanned), «Si llegó, también regrésalo» (billed, not on the OC or above it) and the close button. Replaces `pdBRenderResumen`
   wherever older notes say Resumen for modo botones; the blind-count flow keeps `pdRenderResumen`. The closed view repeats the
-  return list on top (`pdRecepcionHead`) and has «Copiar lista para el sistema». While it's open `pdBListRender` draws nothing (same input ids).
+  return list on top (`pdRecepcionHead`). While it's open `pdBListRender` draws nothing (same input ids).
 
 - **Varias personas, un proveedor + Kg exacto (2026-12-07, Jose; CH Guadalupe asked to receive big suppliers with 2–3 phones;
   Amor a Mar: OC 3 kg, invoice 3.05, no way to type it)** — modo botones. No line splitting: everyone scans their own products.
@@ -538,7 +538,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `pvDefaults(st)` take the state. `PV`, `_admCal`, `_admCod` stay shared (one screen shows at a time).
 - **View only**, except Códigos (the «Sin coincidencia» upload in `recibo/comercial/`) and «marcar en verde» (event `entrada`): nothing else in comercial mode writes. «Ver» opens `openRecepcion(info, 'comercial')`: `rvSoloVer()` → no
   «Corregir lo recibido» (`rvEditable`), no «Terminar», and the invoice box is `facBoxSoloVer` (latest non-inicio `factura`
-  review rendered, no list / photos / picks / auto-save; FACV stays null). Slack copy, FDR, CSV and «Copiar lista» stay.
+  review rendered, no list / photos / picks / auto-save; FACV stays null). Slack copy, FDR and CSV stay.
   CSV downloads (Proveedores, Códigos) stay: they are what comercial uses. A new write control in the closed view must
   check `rvSoloVer()`.
 
