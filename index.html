@@ -1565,7 +1565,45 @@ async function pdFetch(slug, { prov=null, fresh=false, live=false, grupo=false }
     if(d.copia){ const c={}; for(const n in d.contactos) if(sameName(n, base)) c[n]=d.contactos[n]; d.contactos=c; }
   }
   d.ordenes.forEach(o=>pdArea(o.proveedor));
+  await vidaOrdenes(slug, d.ordenes);
   return d;
+}
+/* VIDA-PURE:BEGIN — Caducidad mínima when the bridge sends none (2026-12-18: «Catalogo2» was emptied while compras moves its
+   files, so no order had dates). dias = { barcode | 'n:'+name → shelf-life days asked of the supplier }. Only fills blanks:
+   the bridge's own date always wins. node tests/vida.test.mjs */
+function vidaDias(dias, clave, nombre){
+  const d=dias && ((clave && dias[clave]) || dias['n:'+nombre]);
+  return d>0 ? Math.round(d) : 0;
+}
+/* VIDA-PURE:END */
+// Days per city: recibo/config/vida-anaquel/{ciudad}.json, written by hand from Masterview's «Shelf life min. supplier (days)»
+// (mv_product_city.raw; latest.json doesn't carry it) + past receptions. A hub not listed here gets no date, never another city's.
+const VIDA_CIUDAD={ 'mh-contry':'monterrey', 'mh-cumbres':'monterrey', 'mh-guadalupe':'monterrey', 'mh-san-nicolas':'monterrey', 'ch-guadalupe':'monterrey',
+  'test-hub':'monterrey', 'mh-avicola':'saltillo', 'mh-zapopan':'guadalajara', 'mh-condesa':'cdmx' };
+const _vida={}; // ciudad → promise of { dias } (a failed read is forgotten, so the next one tries again)
+function vidaCargar(slug){
+  const c=VIDA_CIUDAD[slug]; if(!c) return Promise.resolve(null);
+  if(!_vida[c]) _vida[c]=sbFetch(`config/vida-anaquel/${c}.json`).then(t=>JSON.parse(t).dias||null).catch(()=>{ delete _vida[c]; return null; });
+  // never hold an order for it: after 5 s it goes on without dates (the load keeps running for the next read)
+  return Promise.race([_vida[c], new Promise(res=>setTimeout(()=>res(null), 5000))]);
+}
+async function vidaOrdenes(slug, ordenes){
+  if(!ordenes.some(o=>(o.lineas||[]).some(l=>!l.caducidad_min))) return;
+  const dias=await vidaCargar(slug); if(!dias) return;
+  for(const o of ordenes) for(const l of o.lineas||[]) if(!l.caducidad_min && o.fecha_entrega){
+    const n=vidaDias(dias, codeKey(l.codigo), normName(l.producto)); if(n) l.caducidad_min=addDaysStr(o.fecha_entrega, n);
+  }
+}
+// A reception started while the dates were missing: filled in memory on every open, so nobody has to re-read the order
+async function vidaEnvio(){
+  const env=S.envio;
+  if(!isPd() || isRp() || !env.lines.some(l=>!l.caducidad_min)) return;
+  const dias=await vidaCargar(S.hub); if(!dias || S.envio!==env) return;
+  const fe=((env.orden&&env.orden.fechas_entrega)||[]).filter(Boolean).sort()[0]||env.session_fecha;
+  for(const l of env.lines) if(!l.caducidad_min){
+    const n=vidaDias(dias, codeKey(l.barcode), l._n||normName(l.producto)); if(!n) continue;
+    l.caducidad_min=addDaysStr(env.session_fecha, n); l.caducidad_oc=addDaysStr(fe, n);
+  }
 }
 // Supplier receptions of this hub (one query): open ones per área, and which orders a closed reception already covers.
 async function pdSesiones(slug){
@@ -2659,6 +2697,7 @@ function openRecibir(data, opts={}){
   showScreen('screen-recibir');
   renderRecibir(); focusScan();
   loadSorting(S.hub).then(()=>{ buildCatalog(); renderRecibir(); });
+  vidaEnvio().then(()=>{ if(isPd()) renderRecibir(); });
   S.pdOtras=[]; S.pdBusy=false; S.pdTab='scan'; S.pdEdit=null; S.pdForm=null; S.pdFoco=null; S.pdCod=null; S.pdPackAns=new Map(); const pq=document.getElementById('pd-q'); if(pq) pq.value='';
   syncServerEvents().then(()=>{ if(opts.revisar && revisarItems().length) openRevisar(); });
   pdRecibirLive();
@@ -2708,7 +2747,7 @@ async function onRemoteEvents(evs){
       try{
         const data=JSON.parse(await sbFetch(e.detalle.envio)); data._path=e.detalle.envio;
         if(data.session_id!==S.session.id) continue;
-        setEnvio(data); buildCatalog(); fold();
+        setEnvio(data); buildCatalog(); fold(); await vidaEnvio();
         toast(`${e.receptor||'Otro teléfono'} cargó un archivo nuevo — lo escaneado se conserva`, 4000);
         if(S.current && S.current.p.enEnvio!==undefined){ const l=S.lines.get(S.current.p.sku_key); if(l) S.current.p=Object.assign({}, l, { enEnvio:true }); }
       }catch(_){}
@@ -3849,7 +3888,8 @@ function pdBLineHtml(r){
       +(r.revisarFac?`<div class="ritem-meta" style="margin-top:4px">Se revisa contra la OC: ${r.revisarFac==='kg'?'se pide en kg':'la cantidad de la factura no se leyó bien'}.</div>`:'')
       +(r.nofac && !S.closedInfo && (S.pdEdit===r.sku || S.pdFoco===r.sku)?`<div class="pdb-pns"><b>Producto sí pedido, no viene en la factura</b>Acepta ${r.packFalta?'hasta lo pedido':'hasta '+pkTxt(r.pedido,r)} y pide que modifiquen la factura para incluirlo.</div>`:'');
   } else if(!r.pns) h+=`<div class="pdb-ped">${r.packFalta && (r.pend || S.pdEdit===r.sku)?ocRaw:`<span>${isRp()?'Se debe':'Pedido'}</span>`+pb(P)}${tc}</div>`;
-  if(!r.pns) h+=(r.cad && (r.pend || S.pdEdit===r.sku || S.pdFoco===r.sku)?`<div class="pdb-cad"><small>Caducidad mínima</small><b>${dmy(r.cad)}</b></div>`:'');
+  if(!r.pns && (r.pend || S.pdEdit===r.sku || S.pdFoco===r.sku)) h+=r.cad?`<div class="pdb-cad"><small>Caducidad mínima</small><b>${dmy(r.cad)}</b></div>`
+    :`<div class="pdb-cad"><small style="color:var(--c-ink)">Sin caducidad mínima: revísala a mano</small></div>`;
   const codMal=!S.closedInfo && S.pdFoco===r.sku && S.pdCod && S.pdCod.sku===r.sku && !S.pdCod.ci
     ? `<button class="link-btn" style="margin-top:4px" onclick="pdBCodMal()">¿No es este producto? Código incorrecto en sistema · buscar por nombre</button>` : '';
   if(r.cambio && r.pend) h+=`<div class="ritem-meta" style="color:var(--c-ink);font-weight:700;margin-top:4px">La orden cambió la cantidad pedida: vuelve a revisar este producto.</div>`;
@@ -4517,7 +4557,7 @@ async function pdCargarSesion(info){
   if(!(S.session && S.session.id===info.session_id && S.envio && S.envio._path===info.envio)){
     const env=JSON.parse(await sbFetch(info.envio)); env._path=info.envio;
     S.hub=info.hub; S.area=info.area; S.receptor=INI.receptor||info.receptor;
-    S.session={ id:info.session_id, fecha:info.fecha }; setEnvio(env);
+    S.session={ id:info.session_id, fecha:info.fecha }; setEnvio(env); await vidaEnvio();
     S.events=[]; S.eventUids=new Set(); S.lastId=0; S.resumenOrder=new Map(); S.current=null; S.corrigiendo=null; S.pdEdit=S.pdForm=S.pdFoco=S.pdCod=null; S.pdPackAns=new Map();
     addEvents(OUTBOX.filter(e=>e.session_id===info.session_id));
   }
@@ -8287,6 +8327,8 @@ function demoGenerar(){
       Object.assign(P('7509990000639','Agua natural Prueba 600ml (6-pack)',18,'AG60'), { cajas:18 }),
       // Invoice in cases (2026-12-14, GEPP Zapopan): OC 8, Cajas 1, the invoice reads 1 → 8 pz. OC 16, Cajas 2, reads 1 → stays 1
       Object.assign(P('7509990000646','Refresco lima Prueba 2.5L',8,'RL25'), { cajas:1 }), Object.assign(P('7509990000653','Refresco toronja Prueba 2.5L',16,'RT25'), { cajas:2 })];
+    // 2026-12-18: no date from the bridge → the cans get theirs from config/vida-anaquel, the eggs (made-up code) the warning
+    ls[4].caducidad_min=''; ls[3].caducidad_min='';
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
     const pk=(n, k)=>({ packKind:k?'pack':null, packSize:k||null, retoolUnit:k?'paquete':'pieza', facturaImprime:k&&k>1?n*k:null });
     const rows=[invRow(1, ls[0], 3, pk(3,12)), invRow(2, ls[1], 61, pk(61,4)), invRow(3, ls[2], 2, pk(2,12)), invRow(4, ls[3], 4, pk(4,0)), invRow(5, ls[4], 24, pk(24,0)), invRow(7, ls[6], 18), invRow(8, ls[7], 1), invRow(9, ls[8], 1)];
@@ -8305,6 +8347,7 @@ function demoGenerar(){
       `${ls[2].producto}: 2 paquetes por la factura → Faltante: 1 paquete (solo se escribe en paquetes) → la factura cobra 1 paquete que no llegó`,
       `${ls[5].producto}: no viene en la factura; al escanearlo pregunta «¿Qué llegó?» «2 paquetes» | «12 paquetes» | «Otra cantidad» → elige 2 paquetes: Completo, llegó sin facturar`,
       `${ls[3].producto} y ${ls[4].producto}: igual que siempre (sin paquetes)`,
+      `Caducidad mínima sin dato en la orden: ${ls[4].producto} sí muestra fecha (sale de Masterview); ${ls[3].producto} dice «Sin caducidad mínima: revísala a mano»`,
       `${ls[6].producto}: OC 18 con Cajas 18 → Pedido 18 paquetes sin pregunta (la columna Cajas lo decide) → Completo`,
       `${ls[7].producto}: la factura lee 1 = Cajas de la OC → Factura 8 pz (la factura imprime 1), sin pregunta → Completo = 8. Si en vez tocas Faltante: «La factura dice 1 · ¿Llegó 1 pieza?» → Sí = recibido 1, la factura cobra 1, nada en el formato de devolución; «No, 8 piezas» = Completo; «Llegó otra cantidad» = escribirla`,
       `${ls[8].producto}: la factura lee 1 (Cajas 2: no cuadra) → objetivo 1; llegaron 16 → Excedente → escribe 16 → «La factura dice 1, la OC dice 16 · ¿Se están recibiendo 16 piezas?» → Sí = Completo 16. Si contestas Completo (1), en la recepción cerrada «Corregir lo recibido» acepta hasta 16`,

@@ -99,6 +99,15 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   Pedido (Kg: CH tolerance) → `c.exc` renders «Separa {n} para rechazo» on the card (`pdExcHtml`) with «Ya separé»
   (`detalle.excedente_ok` = n) or «Corregir la cantidad»; n = min(this scan, total − Pedido). Not in the order →
   `notInEnvio` opens the card as «No solicitado · se rechaza» (no modal), same alert with Pedido 0, `detalle.pns`.
+- **Caducidad mínima without Catalogo2 (2026-12-18, stopgap)** — compras is moving its files and «Catalogo2» was emptied (137
+  rows left), so the bridge sent no dates (nor Temp) to any hub. `vidaOrdenes` (end of `pdFetch`) fills only blank
+  `caducidad_min` = Fecha de entrega + days from `recibo/config/vida-anaquel/{monterrey|saltillo|guadalajara|cdmx}.json`
+  `{ dias:{ barcode | 'n:'+normName → days } }` (`vidaDias` in VIDA-PURE, `node tests/vida.test.mjs`; hub → city `VIDA_CIUDAD`,
+  never another city's); `vidaEnvio` fills open receptions in memory. The files are **static**, written by hand from
+  Masterview's «Shelf life min. supplier (days)» (`mv_product_city.raw`, same Supabase project, not anon-readable; `latest.json`
+  doesn't carry it) + past receptions for what it lacks; they matched past receptions on 2,602 of 2,620. Not «Shelf life min.
+  user», which is much shorter. No date anywhere → «Sin caducidad mínima: revísala a mano». Temp isn't filled. Lasting fix
+  pending: Invoice Reader publishes the supplier days in `latest.json`, or the bridge reads the new files. Modo prueba: «Refrescos Prueba».
 - **Two checks on «Empezar recepción» (2026-12-17, Jose)** — empty receptions were left open by mistake. `pdConfirmaFecha`: a
   ticked OC due ≥ `PD_DIAS_ANTES` (3) days from now asks «¿Ya llegó esta orden de X?» (No ha llegado | Sí, ya llegó; Contry opened
   Sigma's OC of 21 Dec on the 16th; the inline date note wasn't enough). `pdYaRecibida`: re-reads `pdSesiones` (`cerradas` = pdKey
