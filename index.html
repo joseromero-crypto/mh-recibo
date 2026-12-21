@@ -5187,22 +5187,26 @@ function rvCorrHtml(r){
    ════════════════════════════════════════════════════════════════════════════════════ */
 /* CAPTURA-PURE:BEGIN — no DOM, no globals: node tests/captura.test.mjs */
 // rec_events rows (cerrar | admin | captura, projected columns, any order) → the closed orders, latest close first.
-// estado: 'pend' | 'desc' (downloaded) | 'cap' | 'sin' (closed before tracking started and never touched).
+// estado: 'pend' | 'desc' (downloaded) | 'cap' | 'sin' (not tracked, never captured).
+// Tracking starts by itself (Jose, 2026-12-21): nothing is pending until the hub marks its first order as capturada; from then on
+// every order closed that order's day or later is (`sigue`). Undoing the only mark goes back to nothing pending.
 // cambio: 'cap' | 'desc' = that mark was made on an earlier version of the reception (corrected or reopened since).
-function capOrdenes(evs, diaDe, desde){
+function capOrdenes(evs, diaDe){
   const m=new Map(), caps=new Map();
   for(const e of evs.slice().sort((a,b)=>a.id-b.id)){
     if(e.tipo==='captura'){ if(!caps.has(e.session_id)) caps.set(e.session_id, []); caps.get(e.session_id).push(e); continue; }
     if(e.tipo==='cerrar'){ const p=m.get(e.session_id); m.set(e.session_id, Object.assign({}, e, { cid:e.id, cerrada:p?p.cerrada:e.ts })); } // a correction closes again: same day
     else if(e.accion==='reabrir' || e.accion==='borrar') m.delete(e.session_id);
   }
+  const marca=sid=>{ let cap=null, desc=null; for(const e of caps.get(sid)||[]){ if(e.accion==='descarga') desc=e; else if(e.accion==='capturada') cap=e.ok===true?e:null; } return { cap, desc }; };
+  let ini=null; for(const r of m.values()){ const c=marca(r.session_id).cap; if(c && (!ini || c.id<ini.id)) ini={ id:c.id, dia:diaDe(r.cerrada) }; }
   return [...m.values()].map(r=>{
-    let cap=null, desc=null;
-    for(const e of caps.get(r.session_id)||[]){ if(e.accion==='descarga') desc=e; else if(e.accion==='capturada') cap=e.ok===true?e:null; }
+    const { cap, desc }=marca(r.session_id);
     const vale=e=>!!e && (e.cierre!=null ? Number(e.cierre) : e.id)>=r.cid;
     r.dia=diaDe(r.cerrada);
-    r.estado=vale(cap)?'cap':vale(desc)?'desc':!cap&&!desc&&desde&&r.dia<desde?'sin':'pend';
-    r.cambio=r.estado==='cap'?null:cap&&!vale(cap)?'cap':r.estado==='pend'&&desc?'desc':null;
+    r.sigue=!!cap || (!!ini && r.dia>=ini.dia);
+    r.estado=vale(cap)?'cap':vale(desc)?'desc':r.sigue?'pend':'sin';
+    r.cambio=r.estado==='cap'?null:cap&&!vale(cap)?'cap':r.estado!=='desc'&&desc?'desc':null;
     r.capTs=cap&&cap.ts; r.descTs=desc&&desc.ts;
     return r;
   }).sort((a,b)=>Date.parse(b.cerrada)-Date.parse(a.cerrada) || b.cid-a.cid);
@@ -5218,7 +5222,6 @@ function capJuntar(csvs){
   return out;
 }
 /* CAPTURA-PURE:END */
-const CAPTURA_DESDE='2026-12-21'; // tracking starts here: older orders have no marks, so they don't count as pending
 let CAP=null; // { hub, list, err, busy, f:{q,rango,del,al,estado}, max, m:{dia,sel,hecho} } — memory only (rule 7)
 const CAP_ICO={
   desc:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
@@ -5257,7 +5260,7 @@ async function capLoad(){
   try{
     const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(C.hub)}&area=like.pd-*&tipo=in.(cerrar,admin,captura)&select=${CAP_COLS}`);
     if(C!==CAP) return;
-    C.list=capOrdenes(evs, ts=>localDateStr(new Date(ts)), DEMO||C.hub==='test-hub'?'':CAPTURA_DESDE); C.err=false;
+    C.list=capOrdenes(evs, ts=>localDateStr(new Date(ts))); C.err=false;
     for(const r of C.list) if(r.proveedor) PD_NAMES[r.area]=r.proveedor;
   }catch(e){ if(C!==CAP) return; C.err=true; }
   if(screenActive('screen-captura')){ capLista(); if(C.m) capMultiRender(); }
@@ -5309,7 +5312,7 @@ function capLista(){
     el.innerHTML=CAP.err?`<div class="err-box" style="margin-top:12px">Sin conexión para leer las órdenes.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="capLoad()">Volver a intentar</button></div>`:'<div class="muted" style="margin-top:12px">Cargando órdenes…</div>'; return; }
   const f=CAP.f, words=normName(f.q).split(' ').filter(Boolean);
   const base=CAP.list.filter(r=>(!f.del || r.dia>=f.del) && (!f.al || r.dia<=f.al) && (!words.length || (n=>words.every(w=>n.includes(w)))(normName(capProv(r)+' '+capOc(r)))));
-  const de={ '':()=>true, pend:r=>r.estado==='pend'||r.estado==='desc', cap:r=>r.estado==='cap' };
+  const de={ '':()=>true, pend:r=>r.estado==='pend'||(r.estado==='desc'&&r.sigue), cap:r=>r.estado==='cap' };
   tabs.style.display='';
   tabs.innerHTML=[['','Todas'],['pend','Por capturar'],['cap','Capturadas']].map(([k,n])=>`<button class="choice ${f.estado===k?'sel':''}" onclick="capEstado('${k}')">${n} · ${base.filter(de[k]).length}</button>`).join('');
   const rows=base.filter(de[f.estado]), ver=rows.slice(0, CAP.max);
@@ -5319,7 +5322,7 @@ function capLista(){
     h+=capCardHtml(r);
   }
   if(rows.length>ver.length) h+=`<button class="btn btn-secondary btn-block" onclick="CAP.max+=60;capLista()">Ver más (${rows.length-ver.length})</button>`;
-  if(!rows.length) h+=`<div class="empty-hint">${!CAP.list.length?'Este hub no tiene órdenes de proveedor cerradas.':f.estado==='pend'&&base.length?'Todo está capturado.':'Ninguna orden coincide con el filtro.'}</div>`;
+  if(!rows.length) h+=`<div class="empty-hint">${!CAP.list.length?'Este hub no tiene órdenes de proveedor cerradas.':f.estado&&!CAP.list.some(r=>r.estado==='cap'||r.cambio==='cap')?'Las órdenes por capturar se empiezan a contar cuando marques la primera como capturada.':f.estado==='pend'&&base.length?'Todo está capturado.':'Ninguna orden coincide con el filtro.'}</div>`;
   el.innerHTML=h;
 }
 function capCardHtml(r){
@@ -8824,9 +8827,10 @@ function demoGenerar(){
       });
       DEMO.st.capPlantado=true; DEMO_SAVE();
     }
-    capEspera.push('Inicio → Captura → MH Avícola → escribe «mh avicola»: 4 órdenes hoy y 2 ayer, todas por capturar',
+    capEspera.push('Inicio → Captura → MH Avícola → escribe «mh avicola»: 4 órdenes hoy y 2 ayer, ninguna por capturar todavía',
+      'Marca una de hoy como capturada → las demás de hoy pasan a «Por capturar»; las de ayer no. «Quitar» lo regresa',
       '«Descargar CSV» en una → «CSV descargado»; «Marcar como capturada» → «Capturada» (Quitar la regresa)',
-      '«Descargar múltiples órdenes» → Hoy: 3 marcadas; la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',
+      '«Descargar múltiples órdenes» → Hoy → «Seleccionar todas»: 3 (ya con una capturada, las pendientes salen marcadas); la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',
       'Buscar «jugos» + Ayer: 1 orden');
   }
   DEMO.data={ ent, capEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };

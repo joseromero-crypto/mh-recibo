@@ -539,8 +539,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   download from the hub (also «Descargar CSV» in the closed view, `descargarReporte`; not Admin / Comercial) and
   `{accion:'capturada', ok, cierre}` by hand («Marcar como capturada» / «Quitar»). Downloaded ≠ captured. `cierre` = id of the `cerrar`
   seen: a later correction puts the order back to por capturar with a note. `capOrdenes` / `capJuntar` in `/* CAPTURA-PURE */`
-  (`node tests/captura.test.mjs`). Closed before `CAPTURA_DESDE` and never touched → no tag, not counted as pending.
-- «Descargar múltiples órdenes» (sheet, one day; never-touched orders start ticked): `reporteCsvFijo` of each joined under one header,
+  (`node tests/captura.test.mjs`). **No start date (Jose, 2026-12-21):** per hub, nothing is pending until
+  its first order is marked capturada; then every order closed that order's day or later is (`sigue`). Older ones: no tag, not counted.
+- «Descargar múltiples órdenes» (sheet, one day; pending never-downloaded orders start ticked, so none before the first capturada): `reporteCsvFijo` of each joined under one header,
   all or nothing. Same columns as the single file: tech's Retool upload depends on them. Then «Marcar las n como capturadas».
 - Reposiciones are listed with a note (captured by hand) and can't go in the combined CSV. Pending: what Retool does with a second
   file of the same OC (the original has those lines at 0, so they may count as duplicates).
