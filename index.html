@@ -338,6 +338,26 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .adm-row .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .adm-row .btns .btn{min-height:36px;padding:0 14px;font-size:13px}
 .adm-row .btn-secondary{background:var(--c-white)}
+/* Captura */
+.cap-card{background:var(--c-surface);border-radius:var(--r-lg);padding:14px;margin-bottom:8px}
+.cap-card.cap-fin{background:var(--c-white);box-shadow:inset 0 0 0 1.5px var(--c-line)}
+.cap-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.cap-top .res-name{min-width:0;overflow-wrap:anywhere}
+.cap-top .tag{flex-shrink:0;gap:4px;white-space:nowrap}
+.cap-btns{display:grid;grid-template-columns:1fr 1.6fr;gap:6px;margin-top:10px}
+.cap-btns .btn{min-height:44px;padding:0 10px;font-size:14px;background:var(--c-white)}
+.cap-card.cap-fin .cap-btns .btn{background:var(--c-surface)}
+.cap-btns .cap-ok{grid-column:1/-1}
+.cap-nota{font-size:12px;line-height:1.4;margin-top:6px;color:var(--c-muted);font-weight:600}
+.cap-nota a{color:var(--c-teal-dark);font-weight:700}
+.cap-nota.fuerte{color:var(--c-ink);font-weight:700}
+.cap-row{display:flex;align-items:center;gap:12px;background:var(--c-surface);border-radius:18px;padding:12px 14px;margin-bottom:6px;cursor:pointer;min-height:56px}
+.cap-row.sel{box-shadow:inset 0 0 0 2px var(--c-ink)}
+.cap-row.off{opacity:.6;cursor:default}
+.cap-pie{position:sticky;bottom:0;background:var(--c-white);padding:10px 0 6px;margin-top:10px;border-top:1.5px solid var(--c-line)}
+#cap-tabs{display:flex}
+#cap-tabs .choice{flex:auto;padding:0 6px;font-size:13px;text-align:center;white-space:nowrap}
+#hub-gate-err{min-height:20px;margin-top:6px;font-size:13px;font-weight:700;color:var(--c-danger)}
 /* Admin → Proveedores */
 .pv-row{cursor:pointer}
 .pv-fechas{flex-wrap:nowrap} .pv-fechas input[type=date]{flex:1;min-width:0;padding:0 6px}
@@ -577,6 +597,12 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
   <div class="wrap" id="recep-body"></div>
 </div>
 
+<!-- ═══════════ CAPTURA — closed supplier orders of one hub, to load their CSV into the system ═══════════ -->
+<div class="screen" id="screen-captura">
+  <div class="topbar"><button class="back" onclick="goInicio()">← Inicio</button><div class="topbar-title" id="cap-title"></div></div>
+  <div class="wrap" id="cap-body"></div>
+</div>
+
 <!-- ═══════════ ACOMODO (acomodo-plan.md) — after a supplier reception: one piece of each product, confirm its place ═══════════ -->
 <div class="screen" id="screen-acomodo">
   <div class="topbar"><button class="back" onclick="acoVolver()">← Recepción</button><div class="topbar-title" id="aco-title"></div></div>
@@ -617,6 +643,14 @@ textarea.text-input{min-height:110px;font-size:15px;font-weight:500}
 
 <!-- Modal -->
 <div class="modal-bg" id="modal-bg"><div class="modal"><div id="modal-body"></div><div class="modal-actions" id="modal-actions"></div></div></div>
+
+<!-- Hub gate (Captura): the hub's name is typed to open it, like Sorting Hub -->
+<div class="modal-bg" id="hub-gate-bg"><div class="modal">
+  <div class="modal-title">Confirma tu hub</div><p id="hub-gate-msg"></p>
+  <input type="text" id="hub-gate-input" class="text-input" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" aria-label="Nombre del hub" onkeydown="if(event.key==='Enter'){event.preventDefault();hubGateOk();}">
+  <div id="hub-gate-err" role="alert"></div>
+  <div class="modal-actions"><button class="btn btn-primary btn-block" onclick="hubGateOk()">Entrar</button><button class="link-btn" onclick="hubGateCerrar()">Cancelar</button></div>
+</div></div>
 
 <!-- Camera (copied from sorting-hub) -->
 <div class="camera-overlay" id="camera-overlay">
@@ -780,7 +814,7 @@ function demoPgSelect(rows, qs){
   if(ord){ const keys=ord.split(',').map(s=>s.split('.')); out.sort((a,b)=>{ for(const [k,d] of keys){ const c=a[k]==null?-1:b[k]==null?1:cmp(a[k],b[k]); if(c) return d==='desc'?-c:c; } return 0; }); }
   const off=Number(P.get('offset')||0), lim=P.get('limit'); out=out.slice(off, lim!=null?off+Number(lim):undefined);
   const sel=P.get('select');
-  if(sel && sel!=='*'){ const cols=sel.split(','); out=out.map(r=>{ const o={}; for(const c of cols) o[c]=r[c]; return o; }); }
+  if(sel && sel!=='*'){ const cols=sel.split(',').map(c=>{ const m=/^(\w+):(.+)$/.exec(c); return m?[m[1],m[2]]:[c,c]; }); out=out.map(r=>{ const o={}; for(const [k,c] of cols) o[k]=val(r,c); return o; }); } // «alias:detalle->campo» too
   return JSON.parse(JSON.stringify(out));
 }
 
@@ -804,7 +838,7 @@ const SORTING_SLUG = { 'test-hub':'mh-contry' };
 // City lookup (Masterview hubCities): CH Guadalupe has no entry of its own and sells what Monterrey sells.
 const CITY_SLUG = { 'test-hub':'mh-contry', 'ch-guadalupe':'mh-guadalupe' };
 const hubsDe = origen => origen==='acomodo' ? HUBS.filter(h=>acoHubOk(h.slug)) // Acomodo: only the pilot hubs
-  : HUBS.filter(h=>origen==='pd' || !h.soloPd); // soloPd hubs show only under Proveedor directo
+  : HUBS.filter(h=>origen==='pd' || origen==='captura' || !h.soloPd); // soloPd hubs show only under Proveedor directo and Captura
 // §6.2b "Empezar sin archivo" — built (Phase 2) but switched off: receptors would get used to scanning before
 // uploading and miss the real-time flags. Kept for emergencies / a future version.
 const SIN_ARCHIVO_ENABLED = false;
@@ -1146,6 +1180,7 @@ function iniBack(){
   return false;
 }
 function appBack(){
+  if(document.getElementById('hub-gate-bg').classList.contains('open')){ hubGateCerrar(); return true; }
   if(modalOpen()) return true;                                  // blocking: answer it with its buttons
   if(document.getElementById('camera-overlay').classList.contains('open')){ closeCamera(); return true; }
   if(document.getElementById('fdr')){ fdrCerrar(); return true; }
@@ -1324,11 +1359,15 @@ function renderInicio(){
   let h=`<div class="step"><div class="step-title">1 · ¿De dónde viene la entrega?</div><div class="choice-grid">`
     +`<button class="choice big ${INI.origen==='ch'?'sel':''}" onclick="iniPick('origen','ch')">CH Guadalupe</button>`
     +`<button class="choice big ${INI.origen==='pd'?'sel':''}" onclick="iniPick('origen','pd')">Proveedor directo</button></div>`
+    // Captura (Jose, 2026-12-21): the closed supplier orders of a hub, to load their CSV into the system
+    +`<div class="step-title" style="margin-top:14px">O captura en el sistema lo que ya se recibió</div>
+      <button class="choice big ${INI.origen==='captura'?'sel':''}" style="width:100%" onclick="iniPick('origen','captura')">Captura</button>`
     // Acomodo (Jose, 2026-12-04): usually an assembler puts away what a supplier reception received
     +(hubsDe('acomodo').length?`<div class="step-title" style="margin-top:14px">O acomoda lo que ya se recibió</div>
       <button class="choice big ${INI.origen==='acomodo'?'sel':''}" style="width:100%" onclick="iniPick('origen','acomodo')">Acomodo</button>`:'')+`</div>`;
   if(INI.origen) h+=`<div class="step"><div class="step-title">2 · Hub</div><div class="choice-grid">`
-    +hubsDe(INI.origen).map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="iniPick('hub','${x.slug}')">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
+    +hubsDe(INI.origen).map(x=>`<button class="choice ${INI.hub===x.slug?'sel':''}" onclick="${INI.origen==='captura'?`hubGate('${x.slug}')`:`iniPick('hub','${x.slug}')`}">${escapeHtml(x.name)}</button>`).join('')+`</div></div>`;
+  if(INI.origen==='captura'){ b.innerHTML=h+`<button class="link-btn" style="color:var(--gray-500);margin-top:28px" onclick="openAdmin()">Admin</button>`; return; }
   if(INI.origen==='acomodo'){
     // Open answer (Jose, 2026-12-04): many assemblers, not in Receptores; never remembered (rule 7)
     if(INI.hub) h+=`<div class="step"><div class="step-title">3 · ¿Quién acomoda?</div>${INI.receptor
@@ -1397,6 +1436,7 @@ async function refreshActive(){
 }
 function goInicio(){
   closeCamera(); closeSheet();
+  if(INI.origen==='captura') INI.hub=null; // Captura asks for the hub's name on every entry
   if(INI.rp){ INI.rp=null; INI.area=null; } // back from a reposición: the supplier list
   showScreen('screen-inicio'); renderInicio();
   if(INI.origen==='pd'){ if(INI.receptor) pdLoad(); if(INI.area) refreshActive(); }
@@ -5027,8 +5067,8 @@ function rvParse(csv, info){
 async function openRecepcion(info, from, opts={}){
   const el=document.getElementById('recep-body');
   document.getElementById('recep-title').textContent=`${hubName(info.hub||INI.hub)} · ${areaName(info.area||INI.area)}`;
-  document.getElementById('recep-back').onclick = from==='lista' ? ()=>openRecepciones(_recepPd) : from==='admin' ? openAdmin : from==='comercial' ? backComercial : recepBack;
-  document.getElementById('recep-back').textContent = from==='lista' ? '← Recepciones' : from==='admin' ? '← Admin' : from==='comercial' ? '← Comercial' : '← Inicio';
+  document.getElementById('recep-back').onclick = from==='lista' ? ()=>openRecepciones(_recepPd) : from==='admin' ? openAdmin : from==='comercial' ? backComercial : from==='captura' ? capVolver : recepBack;
+  document.getElementById('recep-back').textContent = from==='lista' ? '← Recepciones' : from==='admin' ? '← Admin' : from==='comercial' ? '← Comercial' : from==='captura' ? '← Captura' : '← Inicio';
   el.innerHTML='<div class="muted">Cargando reporte…</div>'; showScreen('screen-recepciones');
   let csv=opts.csv; if(csv==null) try{ csv=await sbFetch(info.reporte); }catch(e){ el.innerHTML=`<div class="err-box">${isNetErr(e)?'Sin conexión.':'No se encontró el reporte.'} Intenta de nuevo.</div>`; return; }
   const { rows, pdRep }=rvParse(csv, info);
@@ -5084,7 +5124,7 @@ function renderRecepcion(){
       <select onchange="rvSet('sort',this.value)"><option value="archivo">${RV.pd?'Orden de la OC':'Orden del archivo'}</option><option value="az">A-Z</option>${RV.pd?'':'<option value="pasillo">Pasillo</option>'}<option value="dif">Diferencia</option></select>
     </div>
     <div class="muted" id="rv-hint"></div><div class="muted" id="rv-count" style="margin-bottom:8px"></div><div id="rv-rows"></div>
-    ${RV.pd&&!P&&RV.from!=='admin'&&RV.from!=='comercial'?`<button class="btn btn-primary btn-block" style="margin-top:18px;min-height:56px;font-size:17px" onclick="goInicio()">Terminar e ir al menú principal</button>`:''}`;
+    ${RV.pd&&!P&&RV.from!=='admin'&&RV.from!=='comercial'?`<button class="btn btn-primary btn-block" style="margin-top:18px;min-height:56px;font-size:17px" onclick="${RV.from==='captura'?'capVolver()">Volver a Captura':'goInicio()">Terminar e ir al menú principal'}</button>`:''}`;
   renderRecepcionRows();
   if(!P && acoActivo(I)) acoBoxLoad(I);
   if(!P && RV.pd && rpHubOk(I.hub)) rpBoxLoad(I);
@@ -5133,6 +5173,258 @@ function rvCorrHtml(r){
     <div class="qty-err" id="rv-corr-err"></div>
     <div class="pcard-actions" style="grid-template-columns:1fr 1fr;margin-top:6px"><button class="btn btn-secondary" ${RV.corrBusy?'disabled':''} onclick="rvCorrCancel()">Cancelar</button><button class="btn btn-primary" ${RV.corrBusy?'disabled':''} onclick="rvCorrGuardar(${r.i})">${RV.corrBusy?'Guardando…':'Guardar'}</button></div>
     <div class="muted" style="margin-top:6px">Se vuelve a guardar el cierre${FACV&&FACV.saved&&!FACV.saved.detalle.manual?' y se compara otra vez con la factura':''}.</div></div>`;
+}
+/* ════════════════════════════════════════════════════════════════════════════════════
+   CAPTURA (Jose, 2026-12-21) — Inicio → Captura → hub (its name is typed, like Sorting Hub) → every closed supplier order,
+   newest first by the day it was closed. Each one: Ver (the same closed view) and Descargar CSV; «Descargar múltiples órdenes»
+   = one day, the ticked orders in one CSV with one header. Retool isn't linked and «Resumen» (a sheet comercial fills by hand)
+   is going away, so what was captured is known only from here: rec_events tipo 'captura' on the order's session, append-only:
+     { accion:'descarga', cierre, desde, lote?, ordenes? }  written by every download from the hub
+     { accion:'capturada', ok:true|false, cierre }          «Marcar como capturada» / «Quitar» (latest wins)
+   `cierre` = id of the cerrar the person was looking at: an order corrected afterwards goes back to por capturar with a warning.
+   The CSV itself is reporteCsvFijo, untouched. Reposiciones: listed, never in the combined CSV, captured by hand (what Retool
+   does with a second file of the same OC is still unknown).
+   ════════════════════════════════════════════════════════════════════════════════════ */
+/* CAPTURA-PURE:BEGIN — no DOM, no globals: node tests/captura.test.mjs */
+// rec_events rows (cerrar | admin | captura, projected columns, any order) → the closed orders, latest close first.
+// estado: 'pend' | 'desc' (downloaded) | 'cap' | 'sin' (closed before tracking started and never touched).
+// cambio: 'cap' | 'desc' = that mark was made on an earlier version of the reception (corrected or reopened since).
+function capOrdenes(evs, diaDe, desde){
+  const m=new Map(), caps=new Map();
+  for(const e of evs.slice().sort((a,b)=>a.id-b.id)){
+    if(e.tipo==='captura'){ if(!caps.has(e.session_id)) caps.set(e.session_id, []); caps.get(e.session_id).push(e); continue; }
+    if(e.tipo==='cerrar'){ const p=m.get(e.session_id); m.set(e.session_id, Object.assign({}, e, { cid:e.id, cerrada:p?p.cerrada:e.ts })); } // a correction closes again: same day
+    else if(e.accion==='reabrir' || e.accion==='borrar') m.delete(e.session_id);
+  }
+  return [...m.values()].map(r=>{
+    let cap=null, desc=null;
+    for(const e of caps.get(r.session_id)||[]){ if(e.accion==='descarga') desc=e; else if(e.accion==='capturada') cap=e.ok===true?e:null; }
+    const vale=e=>!!e && (e.cierre!=null ? Number(e.cierre) : e.id)>=r.cid;
+    r.dia=diaDe(r.cerrada);
+    r.estado=vale(cap)?'cap':vale(desc)?'desc':!cap&&!desc&&desde&&r.dia<desde?'sin':'pend';
+    r.cambio=r.estado==='cap'?null:cap&&!vale(cap)?'cap':r.estado==='pend'&&desc?'desc':null;
+    r.capTs=cap&&cap.ts; r.descTs=desc&&desc.ts;
+    return r;
+  }).sort((a,b)=>Date.parse(b.cerrada)-Date.parse(a.cerrada) || b.cid-a.cid);
+}
+// One file from several downloads: the first one's header, then everybody's rows. Any file with other columns stops it.
+function capJuntar(csvs){
+  let head=null, out='';
+  for(const c of csvs){
+    const i=c.indexOf('\r\n'), h=i<0?c:c.slice(0,i);
+    if(head===null){ head=h; out=h+'\r\n'; } else if(h!==head) throw new Error('un archivo tiene otras columnas');
+    const body=i<0?'':c.slice(i+2); out+=body && !body.endsWith('\r\n') ? body+'\r\n' : body;
+  }
+  return out;
+}
+/* CAPTURA-PURE:END */
+const CAPTURA_DESDE='2026-12-21'; // tracking starts here: older orders have no marks, so they don't count as pending
+let CAP=null; // { hub, list, err, busy, f:{q,rango,del,al,estado}, max, m:{dia,sel,hecho} } — memory only (rule 7)
+const CAP_ICO={
+  desc:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
+  cap:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' };
+/* Hub gate, same as Sorting Hub: the hub's name typed (accents, case and spaces ignored), asked on every entry */
+let _gateSlug=null;
+function hubGateNorm(s){ return normName(s).replace(/\s+/g,''); }
+function hubGate(slug){
+  _gateSlug=slug;
+  document.getElementById('hub-gate-msg').innerHTML=`Para entrar, escribe el nombre del hub: <b>${escapeHtml(hubName(slug))}</b>`;
+  const i=document.getElementById('hub-gate-input'); i.value=''; i.placeholder=hubName(slug);
+  document.getElementById('hub-gate-err').textContent='';
+  document.getElementById('hub-gate-bg').classList.add('open');
+  i.focus(); // synchronous: iPhone Safari only opens the keyboard inside the tap itself
+}
+function hubGateCerrar(){ document.getElementById('hub-gate-bg').classList.remove('open'); _gateSlug=null; }
+function hubGateOk(){
+  const slug=_gateSlug; if(!slug) return;
+  if(hubGateNorm(document.getElementById('hub-gate-input').value)!==hubGateNorm(hubName(slug))){
+    document.getElementById('hub-gate-err').textContent=`No coincide. Escribe «${hubName(slug)}».`; return;
+  }
+  hubGateCerrar(); document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  openCaptura(slug);
+}
+function openCaptura(slug){
+  INI.hub=slug; // the closed view reads the hub's city from here; goInicio clears it
+  CAP={ hub:slug, list:undefined, err:false, busy:false, f:{ q:'', rango:'todo', del:'', al:'', estado:'' }, max:60, m:null };
+  document.getElementById('cap-title').textContent=`${hubName(slug)} · Captura`;
+  showScreen('screen-captura'); capRender(); capLoad();
+}
+// Back from «Ver»: same filters, fresh list (it may have been corrected or downloaded there)
+function capVolver(){ if(!CAP){ goInicio(); return; } showScreen('screen-captura'); capRender(); capLoad(); }
+const CAP_COLS='id,session_id,hub,area,fecha,receptor,tipo,ts,proveedor:detalle->>proveedor,num_oc:detalle->num_oc,lineas:detalle->lineas,diferencias:detalle->diferencias,receptores:detalle->receptores,reporte:detalle->>reporte,reposicion:detalle->reposicion,accion:detalle->>accion,ok:detalle->ok,cierre:detalle->cierre';
+async function capLoad(){
+  const C=CAP; if(!C) return;
+  try{
+    const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(C.hub)}&area=like.pd-*&tipo=in.(cerrar,admin,captura)&select=${CAP_COLS}`);
+    if(C!==CAP) return;
+    C.list=capOrdenes(evs, ts=>localDateStr(new Date(ts)), DEMO||C.hub==='test-hub'?'':CAPTURA_DESDE); C.err=false;
+    for(const r of C.list) if(r.proveedor) PD_NAMES[r.area]=r.proveedor;
+  }catch(e){ if(C!==CAP) return; C.err=true; }
+  if(screenActive('screen-captura')){ capLista(); if(C.m) capMultiRender(); }
+}
+// Left open on a computer all day: catch up when someone comes back to it
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && CAP && !CAP.busy && screenActive('screen-captura')) capLoad(); });
+function capProv(r){ return r.proveedor || areaName(r.area); }
+function capOc(r){ return Array.isArray(r.num_oc) ? r.num_oc.join(', ') : ''; }
+function capOf(sid){ return ((CAP&&CAP.list)||[]).find(r=>r.session_id===sid); }
+function capCuando(ts){ const d=new Date(ts), f=localDateStr(d); return `${f===todayStr()?'hoy':f===ymdAdd(todayStr(),-1)?'ayer':'el '+fechaLarga(f)} ${localHM(d)}`; }
+function capDia(ymd){
+  const t=todayStr(), dow=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'][new Date(ymd+'T12:00:00Z').getUTCDay()];
+  return `${ymd===t?'Hoy':ymd===ymdAdd(t,-1)?'Ayer':dow} · ${fechaLarga(ymd)}${ymd.slice(0,4)!==t.slice(0,4)?' de '+ymd.slice(0,4):''}`;
+}
+function capTag(r){
+  return r.estado==='cap' ? `<span class="tag green">${CAP_ICO.cap}Capturada</span>`
+    : r.estado==='desc' ? `<span class="tag orange">${CAP_ICO.desc}CSV descargado</span>`
+    : r.estado==='pend' ? '<span class="tag">Por capturar</span>' : '';
+}
+function capRender(){
+  const el=document.getElementById('cap-body'), f=CAP.f;
+  el.innerHTML=`<h2>Órdenes cerradas</h2>
+    <div class="muted" style="margin-bottom:12px">Descarga el CSV, súbelo al sistema y marca la orden como capturada.</div>
+    <button class="btn btn-primary btn-block" style="min-height:56px" onclick="capMulti()">Descargar múltiples órdenes</button>
+    <input id="cap-q" class="text-input" style="margin-top:12px" placeholder="Buscar proveedor u OC…" autocomplete="off" autocorrect="off" spellcheck="false" value="${escapeHtml(f.q)}" oninput="capQ(this.value)">
+    <div id="cap-rango"></div><div class="tabs" id="cap-tabs" style="margin:10px 0 0"></div><div id="cap-list"></div>`;
+  capRangoRender(); capLista();
+}
+function capRangoRender(){
+  const f=CAP.f, hoy=todayStr();
+  document.getElementById('cap-rango').innerHTML=`<div class="hub-btns" style="margin:10px 0 0">${[['todo','Todo'],['hoy','Hoy'],['ayer','Ayer'],['semana','Última semana']].map(([k,n])=>`<button class="${f.rango===k?'sel':''}" onclick="capRango('${k}')">${n}</button>`).join('')}</div>
+    <div class="adm-field pv-fechas"><span>Del</span><input type="date" value="${f.del}" max="${hoy}" onchange="capFecha('del',this.value)" aria-label="Desde"><span>al</span><input type="date" value="${f.al}" max="${hoy}" onchange="capFecha('al',this.value)" aria-label="Hasta"></div>`;
+}
+function capQ(v){ CAP.f.q=v; CAP.max=60; capLista(); }
+function capRango(k){
+  const t=todayStr(), a=ymdAdd(t,-1);
+  const [d,h]={ todo:['',''], hoy:[t,t], ayer:[a,a], semana:[ymdAdd(t,-6),t] }[k];
+  Object.assign(CAP.f, { rango:k, del:d, al:h }); CAP.max=60; capRangoRender(); capLista();
+}
+function capFecha(k, v){
+  const f=CAP.f; f[k]=/^\d{4}-\d{2}-\d{2}$/.test(v)?v:'';
+  if(f.del && f.al && f.del>f.al){ if(k==='del') f.al=f.del; else f.del=f.al; }
+  f.rango=f.del||f.al?'':'todo'; CAP.max=60; capRangoRender(); capLista();
+}
+function capEstado(k){ CAP.f.estado=k; CAP.max=60; capLista(); }
+function capLista(){
+  const el=document.getElementById('cap-list'), tabs=document.getElementById('cap-tabs'); if(!el || !CAP) return;
+  if(!CAP.list){ tabs.style.display='none';
+    el.innerHTML=CAP.err?`<div class="err-box" style="margin-top:12px">Sin conexión para leer las órdenes.<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="capLoad()">Volver a intentar</button></div>`:'<div class="muted" style="margin-top:12px">Cargando órdenes…</div>'; return; }
+  const f=CAP.f, words=normName(f.q).split(' ').filter(Boolean);
+  const base=CAP.list.filter(r=>(!f.del || r.dia>=f.del) && (!f.al || r.dia<=f.al) && (!words.length || (n=>words.every(w=>n.includes(w)))(normName(capProv(r)+' '+capOc(r)))));
+  const de={ '':()=>true, pend:r=>r.estado==='pend'||r.estado==='desc', cap:r=>r.estado==='cap' };
+  tabs.style.display='';
+  tabs.innerHTML=[['','Todas'],['pend','Por capturar'],['cap','Capturadas']].map(([k,n])=>`<button class="choice ${f.estado===k?'sel':''}" onclick="capEstado('${k}')">${n} · ${base.filter(de[k]).length}</button>`).join('');
+  const rows=base.filter(de[f.estado]), ver=rows.slice(0, CAP.max);
+  let h=CAP.err?'<div class="note" style="margin-top:12px">Sin conexión: la lista puede no estar al día.</div>':'', dia=null;
+  for(const r of ver){
+    if(r.dia!==dia){ dia=r.dia; const n=rows.filter(x=>x.dia===dia).length; h+=`<div class="section-title">${capDia(dia)} · ${n} ${n===1?'orden':'órdenes'}</div>`; }
+    h+=capCardHtml(r);
+  }
+  if(rows.length>ver.length) h+=`<button class="btn btn-secondary btn-block" onclick="CAP.max+=60;capLista()">Ver más (${rows.length-ver.length})</button>`;
+  if(!rows.length) h+=`<div class="empty-hint">${!CAP.list.length?'Este hub no tiene órdenes de proveedor cerradas.':f.estado==='pend'&&base.length?'Todo está capturado.':'Ninguna orden coincide con el filtro.'}</div>`;
+  el.innerHTML=h;
+}
+function capCardHtml(r){
+  const oc=capOc(r), s=`'${escapeHtml(r.session_id)}'`, dis=CAP.busy?'disabled':'';
+  const nota=r.cambio==='cap'?'Se corrigió después de capturarla: revisa el sistema y vuelve a marcarla.':r.cambio==='desc'?'Se corrigió después de descargarla: baja el CSV otra vez.':'';
+  return `<div class="cap-card ${r.estado==='cap'?'cap-fin':''}"><div class="cap-top"><div class="res-name">${escapeHtml(capProv(r))}</div>${capTag(r)}</div>
+    <div class="res-sub">${oc?'OC '+escapeHtml(oc)+' · ':''}cerrada ${localHM(new Date(r.cerrada))}${r.fecha!==r.dia?` · recibida el ${fechaLarga(r.fecha)}`:''} · ${escapeHtml((r.receptores||[r.receptor]).filter(Boolean).join(', '))}</div>
+    <div class="res-sub">${r.lineas||0} productos · ${r.diferencias?`<b>${r.diferencias} con diferencia</b>`:'sin diferencias'}${r.reposicion?' · <b>reposición</b>':''}</div>
+    ${r.reposicion?'<div class="cap-nota fuerte">Las reposiciones se capturan a mano en el sistema: no subas su CSV.</div>':''}
+    ${nota?`<div class="cap-nota fuerte">${nota}</div>`:''}
+    ${r.estado==='cap'?`<div class="cap-nota">Marcada ${capCuando(r.capTs)} · <a href="#" onclick="event.preventDefault();capCapturada(${s},false)">Quitar</a></div>`:r.estado==='desc'?`<div class="cap-nota">Descargado ${capCuando(r.descTs)}. Falta confirmar que ya está en el sistema.</div>`:''}
+    <div class="cap-btns"><button class="btn btn-secondary" ${dis} onclick="capVer(${s})">Ver</button><button class="btn btn-secondary" ${dis} onclick="capDescargar(${s})">${CAP_ICO.desc}Descargar CSV</button>
+    ${r.estado==='cap'?'':`<button class="btn btn-secondary cap-ok" ${dis} onclick="capCapturada(${s},true)">${CAP_ICO.cap}Marcar como capturada</button>`}</div></div>`;
+}
+// The report as it is right now. The storage CDN can serve the copy from before a correction for a while: ?v= skips it.
+function capCsv(r){ return sbFetch(`${r.reporte}?v=${Date.now()}`); }
+async function capMarcar(rs, detalle){
+  try{
+    await pgInsert('rec_events', rs.map(r=>({ session_id:r.session_id, hub:r.hub, area:r.area, fecha:r.fecha, tipo:'captura',
+      detalle:Object.assign({ uid:newUid(), cierre:r.cid }, detalle), receptor:'Captura', device_id:DEVICE_ID, ts:serverNow().toISOString() })));
+    return true;
+  }catch(e){
+    toast(detalle.accion==='descarga'?'El CSV se descargó, pero no se pudo guardar la marca de descargado':isNetErr(e)?'Sin conexión: no se guardó. Intenta de nuevo.':'No se pudo guardar ('+e.message+')', 4500);
+    return false;
+  }
+}
+// One write at a time; the buttons stay off until the list is read again
+async function capOcupado(fn){
+  const C=CAP; if(!C || C.busy) return;
+  C.busy=true; capLista(); if(C.m) capMultiRender();
+  try{ await fn(C); }finally{ await capLoad(); C.busy=false; if(C===CAP && screenActive('screen-captura')){ capLista(); if(C.m) capMultiRender(); } }
+}
+async function capVer(sid){
+  const r=capOf(sid); if(!r) return;
+  try{
+    const ev=(await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.cerrar&select=*&order=id.desc&limit=1`))[0];
+    if(!ev){ toast('No se encontró el cierre'); return; }
+    const csv=await capCsv(r);
+    await openRecepcion(Object.assign({ ts:r.cerrada, fecha:ev.fecha, hub:ev.hub, area:ev.area, receptor:ev.receptor, session_id:sid }, ev.detalle, { cid:ev.id }), 'captura', { csv });
+  }catch(e){ toast(isNetErr(e)?'Sin conexión':'No se pudo abrir el reporte'); }
+}
+function capDescargar(sid){
+  return capOcupado(async()=>{
+    const r=capOf(sid); if(!r) return;
+    let csv; try{ csv=reporteCsvFijo(await capCsv(r)); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
+    downloadText(`${fileSafe([capProv(r), capOc(r), r.dia].filter(Boolean).join(' '))}.csv`, csv);
+    await capMarcar([r], { accion:'descarga', desde:'captura' });
+  });
+}
+function capCapturada(sid, ok){
+  return capOcupado(async()=>{ const r=capOf(sid); if(r && await capMarcar([r], { accion:'capturada', ok })) toast(ok?'✓ Marcada como capturada':'Marca quitada'); });
+}
+/* ── Descargar múltiples órdenes: one day, ticked orders → one CSV with a single header ── */
+const capJunta=r=>!r.reposicion; // what can go in the combined file
+function capMultiSel(dia){ return new Set((CAP.list||[]).filter(r=>r.dia===dia && capJunta(r) && r.estado==='pend' && r.cambio!=='cap').map(r=>r.session_id)); }
+function capMulti(){
+  if(!CAP.list){ toast('Espera a que carguen las órdenes'); return; }
+  const f=CAP.f, p=CAP.list.find(r=>r.estado==='pend' && capJunta(r)), dia=f.del && f.del===f.al ? f.del : p ? p.dia : todayStr();
+  CAP.m={ dia, sel:capMultiSel(dia), hecho:null };
+  openSheet('Descargar múltiples órdenes', ''); capMultiRender();
+}
+function capMultiDia(v){ if(!/^\d{4}-\d{2}-\d{2}$/.test(v) || CAP.busy) return; CAP.m={ dia:v, sel:capMultiSel(v), hecho:null }; capMultiRender(); }
+function capMultiTick(sid){ const s=CAP.m.sel; s.has(sid)?s.delete(sid):s.add(sid); CAP.m.hecho=null; capMultiRender(); }
+function capMultiTodas(on){ CAP.m.sel=new Set(on?CAP.list.filter(r=>r.dia===CAP.m.dia && capJunta(r)).map(r=>r.session_id):[]); CAP.m.hecho=null; capMultiRender(); }
+function capMultiElegidas(){ const M=CAP.m; return CAP.list.filter(r=>r.dia===M.dia && capJunta(r) && M.sel.has(r.session_id)).reverse(); } // in the order they were closed
+function capMultiRender(){
+  const el=document.getElementById('sheet-body'), M=CAP&&CAP.m; if(!M || !document.getElementById('sheet').classList.contains('open')){ if(CAP) CAP.m=null; return; }
+  const top=el.scrollTop, hoy=todayStr(), ayer=ymdAdd(hoy,-1), rs=CAP.list.filter(r=>r.dia===M.dia), juntas=rs.filter(capJunta), sel=capMultiElegidas(), n=sel.length;
+  const rep=M.hecho?0:sel.filter(r=>r.estado==='cap'||r.estado==='desc'||r.cambio==='cap').length, dis=!n||CAP.busy?'disabled':'';
+  el.innerHTML=`<div class="step-title">¿De qué día?</div>
+    <div class="hub-btns" style="margin:0 0 6px"><button class="${M.dia===hoy?'sel':''}" onclick="capMultiDia('${hoy}')">Hoy</button><button class="${M.dia===ayer?'sel':''}" onclick="capMultiDia('${ayer}')">Ayer</button></div>
+    <input type="date" class="text-input" value="${M.dia}" max="${hoy}" onchange="capMultiDia(this.value)" aria-label="Día">
+    <div class="section-title">${capDia(M.dia)} · ${rs.length} ${rs.length===1?'orden cerrada':'órdenes cerradas'}</div>
+    ${rs.map(r=>{ const j=capJunta(r), on=j&&M.sel.has(r.session_id), oc=capOc(r);
+      return `<label class="cap-row ${on?'sel':''} ${j?'':'off'}"><input type="checkbox" class="chk" ${on?'checked':''} ${j&&!CAP.busy?'':'disabled'} onchange="capMultiTick('${escapeHtml(r.session_id)}')"><div style="flex:1;min-width:0">
+        <div class="res-name">${escapeHtml(capProv(r))}</div><div class="res-sub">${oc?'OC '+escapeHtml(oc)+' · ':''}cerrada ${localHM(new Date(r.cerrada))} · ${r.lineas||0} productos</div>
+        ${j?'':'<div class="cap-nota fuerte">Reposición: se captura a mano en el sistema.</div>'}${r.cambio==='cap'?'<div class="cap-nota fuerte">Se corrigió después de capturarla.</div>':''}
+        ${capTag(r)?`<div style="margin-top:6px">${capTag(r)}</div>`:''}</div></label>`; }).join('') || '<div class="empty-hint">No se cerraron órdenes ese día.</div>'}
+    ${juntas.length>1?`<button class="link-btn" onclick="capMultiTodas(${n<juntas.length})">${n<juntas.length?'Seleccionar todas':'Quitar todas'}</button>`:''}
+    ${rs.length?`<div class="cap-pie">
+      ${M.hecho?`<div class="warn-box ok" style="margin:0 0 8px">Se descargó 1 CSV con ${M.hecho} ${M.hecho===1?'orden':'órdenes'}. Cuando ya esté en el sistema, márcalas como capturadas.</div>`
+        :rep?`<div class="cap-nota fuerte" style="margin:0 0 8px">${rep} ya se ${rep===1?'descargó o capturó':'descargaron o capturaron'} antes: si ya ${rep===1?'está':'están'} en el sistema, quítala${rep===1?'':'s'} para no duplicar.</div>`:''}
+      <button class="btn ${M.hecho?'btn-secondary':'btn-primary'} btn-block" style="min-height:56px" ${dis} onclick="capMultiBajar()">${CAP.busy?'Un momento…':`Descargar 1 CSV · ${n} ${n===1?'orden':'órdenes'}`}</button>
+      <button class="btn ${M.hecho?'btn-primary':'btn-secondary'} btn-block" style="margin-top:8px" ${dis} onclick="capMultiCapturadas()">Marcar ${n===1?'como capturada':`las ${n} como capturadas`}</button></div>`:''}`;
+  el.scrollTop=top;
+}
+function capMultiBajar(){
+  const M=CAP.m, rs=capMultiElegidas(); if(!rs.length) return;
+  return capOcupado(async C=>{
+    // All or nothing: a file missing one order would look complete
+    const res=await Promise.all(rs.map(r=>capCsv(r).then(t=>({ r, csv:reporteCsvFijo(t) }), e=>({ r, e }))));
+    const mal=res.filter(x=>x.e);
+    if(mal.length){ toast(mal.some(x=>isNetErr(x.e))?'Sin conexión: no se descargó nada':`No se descargó nada: falta el reporte de ${mal.map(x=>capProv(x.r)).join(', ')}. Quítala e intenta de nuevo.`, 6000); return; }
+    let csv; try{ csv=capJuntar(res.map(x=>x.csv)); }catch(e){ toast('No se descargó nada: '+e.message, 5000); return; }
+    downloadText(`captura_${C.hub}_${M.dia}_${rs.length}-ordenes.csv`, csv);
+    await capMarcar(rs, { accion:'descarga', desde:'multiple', lote:newUid(), ordenes:rs.length });
+    M.hecho=rs.length;
+  });
+}
+function capMultiCapturadas(){
+  const M=CAP.m, rs=capMultiElegidas(); if(!rs.length) return;
+  return capOcupado(async()=>{
+    if(!await capMarcar(rs, { accion:'capturada', ok:true, desde:'multiple' })) return;
+    toast(`✓ ${rs.length} ${rs.length===1?'orden capturada':'órdenes capturadas'}`); M.sel=new Set(); M.hecho=null;
+  });
 }
 /* ════════════════════════════════════════════════════════════════════════════════════
    ACOMODO (acomodo-plan.md, phase 1 · 2026-12-02) — after a supplier reception is closed, the receptor puts away
@@ -5791,7 +6083,11 @@ function reporteCsvFijo(csv){
     :k==='Excedente'?(exc(r)||r[k]==='Sí'?'Sí':''):k==='Notas'?[r[k], exc(r)].filter(Boolean).join(' · '):k==='Armado'&&r[k]==='—'?'':r[k];
   return [cols].concat((p.data||[]).map(r=>cols.map(k=>val(r,k)))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
-function descargarReporte(){ downloadText(RV.info.reporte.split('/').pop(), reporteCsvFijo(RV.csv)); }
+function descargarReporte(){
+  const I=RV.info; downloadText(I.reporte.split('/').pop(), reporteCsvFijo(RV.csv));
+  // Downloaded by the hub: Captura shows it. Admin and Comercial only look, so theirs don't count
+  if(RV.pd && !I.parcial && RV.from!=='admin' && RV.from!=='comercial') capMarcar([I], { accion:'descarga', desde:'recepcion' });
+}
 /* FACTURA-PURE:BEGIN — invoice vs OC vs recibido (facturaProveedor-plan §7). No DOM, no globals: tests/factura.test.mjs
    evals this block. We pay only what was ordered AND received, in pieces (the read has no prices). */
 // Exactly Invoice Reader's normCode (lean/match.ts): uppercase, keep 0-9A-Z, strip leading zeros of all-digit codes.
@@ -8513,7 +8809,27 @@ function demoGenerar(){
       'Panel → «Invoice Reader ya reconoce Arca 796» y vuelve a abrir la pestaña → Arca sale de la lista',
       '2 renglones de Arca sin clave: aparte en «Sin clave en la factura»');
   }
-  DEMO.data={ ent, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  /* ── Captura: orders closed at MH Avícola, 3 + a reposición today and 2 yesterday, planted once (DEMO.st.capPlantado) ── */
+  const capEspera=[];
+  {
+    const T=DEMO.st.tables, ps=take(12), hub='mh-avicola', provs=['Quesos Prueba','Jugos Prueba','Cereales Prueba','Quesos Prueba','Jugos Prueba','Salsas Prueba'];
+    if(!DEMO.st.capPlantado){
+      provs.forEach((prov,i)=>{
+        const f=addDaysStr(hoy, i<4?0:-1), rp=i===3, area=rp?rpArea(prov):pdArea(prov), oc='C9'+int(100000,999999), hm=['01-10','02-20','03-30','04-40','15-10','16-20'][i];
+        const rep=`reportes/${hub}/${area}/${f}_${hm}_Prueba.csv`, sid=`${hub}_${area}_${f}_democap${i}`, ts=()=>`${f}T${hm.replace('-',':')}:00-06:00`;
+        const lt=ps.slice(i*2,i*2+2).map((p,k)=>Object.assign({ sku_key:bcKey(p.code), producto:p.producto, kgpz:'Pz', pedido:6+k, contado:6, recibido:6 }, k?{ faltante:1 }:{}));
+        DEMO.st.files[rep]={ text:[PD_REPORT_COLS.map(csvCell).join(',')].concat(lt.map(l=>[hubName(hub), prov, oc, f, 'Prueba', l.sku_key, l.producto, 'Pz', l.pedido, l.recibido, '', '', '', l.faltante||'', l.recibido, '', '', l.faltante?'Faltante':'Completo', '', '', ''].map(csvCell).join(','))).join('\r\n')+'\r\n', type:'text/csv; charset=utf-8', t:new Date(ts()).toISOString() };
+        T.rec_events.push({ id:DEMO.st.nextId++, session_id:sid, hub, area, fecha:f, tipo:'cerrar', receptor:'Prueba', device_id:'demo', ts:new Date(ts()).toISOString(),
+          detalle:Object.assign({ uid:'demo-cap-'+i, origen:'proveedor', modo:'botones', proveedor:prov, ocs:rp?[]:[oc], num_oc:[oc], fechas_entrega:[f], reporte:rep, lineas:2, diferencias:1, faltantes:1, receptores:['Prueba'], lineas_todas:lt }, rp?{ reposicion:true }:{}) });
+      });
+      DEMO.st.capPlantado=true; DEMO_SAVE();
+    }
+    capEspera.push('Inicio → Captura → MH Avícola → escribe «mh avicola»: 4 órdenes hoy y 2 ayer, todas por capturar',
+      '«Descargar CSV» en una → «CSV descargado»; «Marcar como capturada» → «Capturada» (Quitar la regresa)',
+      '«Descargar múltiples órdenes» → Hoy: 3 marcadas; la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',
+      'Buscar «jugos» + Ayer: 1 orden');
+  }
+  DEMO.data={ ent, capEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -8646,6 +8962,7 @@ function demoRender(){
       <div class="demo-sec">Códigos · SKU proveedor</div><ul class="demo-espera">${(DEMO.data.spvEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <button class="btn btn-secondary btn-block" style="margin:6px 0" ${(DEMO.st.spvFijos||[]).includes('Arca Continental|796')?'disabled':''} onclick="DEMO.st.spvFijos=(DEMO.st.spvFijos||[]).concat('Arca Continental|796');DEMO_SAVE();for(const m of ['admin','comercial']){ const st=VST(m); if(st) st.spvApi=undefined; }demoRender()">Invoice Reader ya reconoce Arca 796</button>
       <div class="demo-sec">Calendario · entradas en el sistema</div><ul class="demo-espera">${(DEMO.data.entradasEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
+      <div class="demo-sec">Captura</div><ul class="demo-espera">${(DEMO.data.capEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Reposiciones</div>${DEMO.st.rpPlantado?`<div>${demoC128(DEMO.st.rpPlantado.code)}</div><button class="btn btn-secondary btn-block" style="margin:6px 0" onclick="demoCerrar();processScan('${DEMO.st.rpPlantado.code}','camara')">Escanear el formato (en Inicio → Reposición)</button>`:''}<ul class="demo-espera">${(DEMO.data.rpEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
   } else if(DUI.tab==='archivos'){
     for(const k of ['ab','ca']){ const e=E[k];

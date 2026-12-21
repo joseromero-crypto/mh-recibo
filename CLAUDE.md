@@ -528,6 +528,25 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   detail adds «Acomodo: completo, n productos · x en su lugar · y lugares sugeridos» (`acoTxt`). Query failure → no marker.
 - Next (plan §5): position labels `POS-B-4-2` (scan product + scan label). Later: gate before the Retool entry, CH receptions.
 
+## Captura (2026-12-21, Jose)
+- Inicio → **Captura** (above Acomodo) → hub (every hub, CH Guadalupe included) → its name is typed to enter (`hubGate`, copied from
+  Sorting Hub, asked on every entry) → `screen-captura`: closed supplier orders only, grouped by the day they were **closed**
+  (Monterrey date of the first `cerrar`; a correction keeps it, «recibida el …» when the session's fecha differs). State `CAP`, memory only.
+  Filters add up: supplier/OC search + Todo / Hoy / Ayer / Última semana / Del–al + Todas / Por capturar / Capturadas. One light
+  query with projected columns (`CAP_COLS`, no `lineas_todas`), whole history; `demoPgSelect` understands `alias:detalle->campo`.
+- **Tracking is only our own data.** «Resumen» (rec_pd_entradas) is a sheet comercial fills by hand and is going away: never use
+  it for this. Events `rec_events` tipo **`captura`** on the order's session: `{accion:'descarga', cierre, desde, lote?, ordenes?}` on every
+  download from the hub (also «Descargar CSV» in the closed view, `descargarReporte`; not Admin / Comercial) and
+  `{accion:'capturada', ok, cierre}` by hand («Marcar como capturada» / «Quitar»). Downloaded ≠ captured. `cierre` = id of the `cerrar`
+  seen: a later correction puts the order back to por capturar with a note. `capOrdenes` / `capJuntar` in `/* CAPTURA-PURE */`
+  (`node tests/captura.test.mjs`). Closed before `CAPTURA_DESDE` and never touched → no tag, not counted as pending.
+- «Descargar múltiples órdenes» (sheet, one day; never-touched orders start ticked): `reporteCsvFijo` of each joined under one header,
+  all or nothing. Same columns as the single file: tech's Retool upload depends on them. Then «Marcar las n como capturadas».
+- Reposiciones are listed with a note (captured by hand) and can't go in the combined CSV. Pending: what Retool does with a second
+  file of the same OC (the original has those lines at 0, so they may count as duplicates).
+- «Ver» = `openRecepcion(info, 'captura')`, back → `capVolver` (filters kept). Reports are read with `?v=` to skip the CDN's old copy.
+- Modo prueba: MH Avícola, 3 orders + a reposición today, 2 yesterday; panel tab «Comercial» → Captura.
+
 ## Comercial view (comercial-plan.md — phase 1 built 2026-11-25)
 - «Comercial» pill top-right of Inicio (`.com-btn`) → `screen-comercial` (`renderComercial`, body `#com-body`, tabs into
   `#com-tab`): Calendario (default) / Proveedores / Códigos. No PIN. State `COM`, reset by `openComercial()` every time it's
