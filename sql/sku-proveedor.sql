@@ -1,5 +1,5 @@
 -- MH Recibo — «SKU Proveedor» for the supplier reception CSV (2026-12-22, Jose; tech's Retool upload asks for it).
--- Run once in the Supabase SQL editor (project uuqqtksxlgkztenojufm). Creates one rec_* function and changes no table.
+-- Installed 2026-12-22 (project uuqqtksxlgkztenojufm); safe to run again. Creates one rec_* function and changes no table.
 --
 -- Invoice Reader's catalog (mv_product_city) isn't readable by the app. This read-only function answers only
 -- { SKU Calii: SKU Proveedor } for the SKUs asked, in one city: no prices, no other column. Until it exists the app uses the

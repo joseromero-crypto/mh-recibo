@@ -825,7 +825,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `node tests/sku.test.mjs`): exact name → same name with the pack written another way («(4-pack)» = «(4pz)»: Masterview renames) →
   the order's `nuevo.sku` → the barcode's product; the last two only when the names agree (`skuParecido`), because both were found
   by barcode. 7,747 of 7,747 December lines resolve. Received product without SKU → blank + toast (`skuAviso`), never a guess. SKU
-  Proveedor = Masterview's for the hub's city through the RPC `rec_sku_proveedor` (`sql/sku-proveedor.sql`, Jose runs it; returns only
+  Proveedor = Masterview's for the hub's city through the RPC `rec_sku_proveedor` (`sql/sku-proveedor.sql`, installed 2026-12-22; returns only
   sku → sku_proveedor), else the OC's `sku_marca` (blank on ~20 % of lines). Modo prueba has no RPC: only the OC's.
 - Judgement calls: upload warnings (§5.2) are inline buttons, not modals; Corregir is inline; Sin código /
   Pendientes / Canastas / Revisar ahora are dismissable sheets; scans shorter than 4 chars are ignored; a scanner
