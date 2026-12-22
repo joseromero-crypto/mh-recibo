@@ -7470,9 +7470,9 @@ function entComparar(rec, data){
 /* REGISTRO-PURE:BEGIN — closed supplier receptions vs what the hub entered in Retool, from the daily «Registro de inventario»
    (Jose, 2026-12-22; Admin only, Comercial keeps «Resumen»). No globals but entCodigo/entNombre/entR2 (ENTRADAS-PURE):
    tests/registro.test.mjs evals both blocks. The file has no OC and no receptor: only product, day total and the time of the
-   last entrada. So a reception is matched by its products and amounts, on the day (fecha … close + REG_DIAS) where most
-   lines agree; one upload is a burst of rows a few ms apart. Two receptions of one product on one day share its total. */
-const REG_DIAS=3, REG_RAFAGA_MS=2000;
+   last entrada. So a reception is matched by its products and amounts, in the file of its own day (fecha … close; not in it = not
+   uploaded, Jose); one upload is a burst of rows a few ms apart. Two receptions of one product on one day share its total. */
+const REG_RAFAGA_MS=2000;
 const regMas=(d, n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const regMs=t=>{ const [h,m,s]=String(t||'').split(':'); return ((+h||0)*3600+(+m||0)*60+(+s||0))*1000; };
 const regTol=(kgpz, q)=>(kgpz==='Kg' ? Math.max(0.05*q, 0.10) : 0)+1e-9;
@@ -7498,7 +7498,7 @@ function regRevisar(sesiones, dias){
     if(!Array.isArray(c.lineas_todas)){ out.set(c.session_id, { estado:'sin_detalle', difs:[] }); continue; }
     const ls=c.lineas_todas.filter(l=>!l.no_solicitado).map(l=>{ const sk=String(l.sku_key||''); return { producto:l.producto, bc:/^name:/.test(sk)?'':sk, k:/^name:/.test(sk)?'':entCodigo(sk), n:entNombre(l.producto), kgpz:l.kgpz||'Pz', rec:Number(l.recibido)||0 }; });
     const con=ls.filter(l=>l.rec>0); if(!con.length) continue;
-    const ds=[]; for(let d=c.fecha; d<=regMas(c.cierre, REG_DIAS); d=regMas(d,1)) if(D[d]) ds.push(d);
+    const ds=[]; for(let d=c.fecha; d<=c.cierre; d=regMas(d,1)) if(D[d]) ds.push(d);
     S.push({ sid:c.session_id, cierre:c.cierre, ls, con, ds, dia:null });
   }
   const pide=(s, r)=>s.con.reduce((a, l)=>l.n===r.n || (l.k && l.k===r.k && !r.rep) ? a+l.rec : a, 0);
@@ -7548,6 +7548,7 @@ function regRevisar(sesiones, dias){
     }
     const doble=dobles>=2 && dobles>=s.con.length/2;
     const tomado=new Set();
+    if(!s.dia && !s.con.some(l=>l.otro)) difs.splice(0, difs.length, ...s.con.map(l=>({ l, ent:0, r:null }))); // nothing of it found: look for each line elsewhere
     const res=difs.map(({ l, ent, r })=>{
       const x={ producto:l.producto, codigo:l.k, bc:l.bc, kgpz:l.kgpz, recibido:l.rec, entrada:ent, dir:l.rec>ent?'sin_entrada':'sin_recibir' };
       if(x.dir!=='sin_entrada') return x;
@@ -7555,12 +7556,14 @@ function regRevisar(sesiones, dias){
       let otro=null;
       if(l.k && ent===0) for(const d of [...new Set([s.dia].concat(s.ds))].filter(Boolean)){ const c=(D[d].byK.get(l.k)||[]).filter(o=>o!==r && o.n!==l.n && !usada(o, d)); if(c.length){ otro=c.find(o=>o.q===l.rec) || c[0]; break; } }
       if(otro){ x.nota=`Mismo código que «${otro.producto}», que ${otro.q>0?'tiene entrada de '+otro.q:'se capturó y quedó en 0'}`; x.porCodigo=true; tomado.add(otro); return x; }
-      const p=extras.filter(o=>!tomado.has(o)).map(o=>({ o, v:regParecido(o.producto, l.producto) })).filter(z=>z.v>=0.75).sort((a,b)=>b.v-a.v)[0];
-      if(p){ x.nota=`¿Se capturó en «${p.o.producto}» (${p.o.q})?`; tomado.add(p.o); }
+      // … or anywhere in the day's file: a similar product nobody received, with exactly this amount
+      const sueltas=ent===0 ? s.ds.flatMap(d=>D[d].rows.filter(o=>o.q>0 && o.kgpz===l.kgpz && Math.abs(o.q-l.rec)<1e-9 && !usada(o, d) && !extras.includes(o))) : [];
+      const p=extras.concat(sueltas).filter(o=>!tomado.has(o)).map(o=>({ o, v:regParecido(o.producto, l.producto) })).filter(z=>z.v>=0.75).sort((a,b)=>b.v-a.v)[0];
+      if(p){ x.nota=`¿Se capturó en «${p.o.producto}» (${p.o.q})?`; x.parecido=true; tomado.add(p.o); }
       return x;
     });
     for(const o of extras) if(!tomado.has(o)) res.push({ producto:o.producto, codigo:o.k, bc:o.bc, kgpz:o.kgpz, recibido:0, entrada:o.q, dir:'sin_recibir', nota:'En la misma captura, pero no está en la recepción' });
-    const cargado=!!D[s.cierre], entro=!!s.dia || s.con.some(l=>l.otro) || res.some(x=>x.porCodigo);
+    const cargado=!!D[s.cierre], entro=!!s.dia || s.con.some(l=>l.otro) || res.some(x=>x.porCodigo||x.parecido);
     out.set(s.sid, { estado:!entro ? (cargado?'amarillo':'espera') : res.length ? 'rojo' : 'verde', dia:s.dia, difs:entro?res:[], doble });
   }
   return out;
@@ -7599,7 +7602,7 @@ function entDe(info){
    rec_registro = one row per hub and day, copied by the Edge Function rec-registro from inventario-conf's files (loaded
    ~07:30 for the day before). regLoad reads the days needed; regSync asks the function, once per opened tab, to copy what is
    missing and repaints. No table, a hub without files (CH Guadalupe) or a reception before REG_DESDE → «Resumen» as before. */
-const REG_DESDE='2026-12-07';
+const REG_DESDE=DEMO?'2026-12-01':'2026-12-22'; // first day checked this way (Jose: nothing older)
 const REG={ dias:{}, hasta:{}, q:{}, sinTabla:false, sync:false, res:{} };
 async function regLoad(hub, desde, hasta){
   if(desde<REG_DESDE) desde=REG_DESDE;
@@ -7693,15 +7696,16 @@ function entEstadoHtml(e){
 }
 // Morning list (all hubs): «Por dar entrada» (closed before today, oldest first) and «Entrada con diferencias»
 // Date range of the list and of «Copiar mensaje para el hub» (session fecha); never before ENT_DESDE
+const entMin=st=>st===VST('admin') && regHay('admin') ? REG_DESDE : ENT_DESDE; // Admin's list starts with the registro
 function entRangoDe(st){
-  const hoy=todayStr();
-  if(!st.entHasta){ st.entHasta=hoy; st.entDesde=ymdAdd(hoy,-20)>ENT_DESDE?ymdAdd(hoy,-20):ENT_DESDE; }
+  const hoy=todayStr(), min=entMin(st);
+  if(!st.entHasta){ st.entHasta=hoy; st.entDesde=ymdAdd(hoy,-20)>min?ymdAdd(hoy,-20):min; }
   return { desde:st.entDesde, hasta:st.entHasta };
 }
 function entRango(k, v, m){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
   const st=VST(m), hoy=todayStr(); entRangoDe(st);
-  v=v<ENT_DESDE?ENT_DESDE:v>hoy?hoy:v;
+  v=v<entMin(st)?entMin(st):v>hoy?hoy:v;
   if(k==='desde') st.entDesde=v; else st.entHasta=v;
   if(st.entDesde>st.entHasta){ if(k==='desde') st.entHasta=v; else st.entDesde=v; }
   entMananaPintar(m);
@@ -7712,7 +7716,7 @@ function entMananaPintar(m){
 }
 async function entMananaHtml(m){
   await entLoad();
-  if(m==='admin'){ const R0=entRangoDe(VST(m)); await regLoad(null, R0.desde, ymdAdd(R0.hasta, REG_DIAS+2)); }
+  if(m==='admin'){ const R0=entRangoDe(VST(m)); await regLoad(null, R0.desde, ymdAdd(R0.hasta, 5)); }
   if(ENT.sinTabla && !regHay(m)) return `<div class="note">Revisión de entradas en el sistema: falta correr <b>sql/pd-entradas.sql</b> en Supabase y activar la lectura de «Resumen» en el Apps Script.</div>`;
   const st=VST(m), R=entRangoDe(st), hoy=todayStr(), dias=daysBetween(R.desde, hoy)+1;
   if(!ENT.cerradas || ENT.dias<dias || Date.now()-ENT.tc>ENT_CACHE_MS){ ENT.cerradas=(await listCerradas(null, 'pd', dias)).filter(c=>!c.parcial && (c.hub!=='test-hub' || IS_LOCAL)); ENT.tc=Date.now(); ENT.dias=dias; }
@@ -7726,8 +7730,8 @@ async function entMananaHtml(m){
   }
   ENT.manana=[...por.entries()].sort((a,b)=>hubName(a[0]).localeCompare(hubName(b[0]))); ENT.manana.m=m;
   const M=`'${m}'`, head=`<div class="section-title" style="margin-top:18px">Entradas en el sistema · todos los hubs</div>
-    <div class="adm-field pv-fechas" style="margin:0 0 6px"><span>Recibidas del</span><input type="date" value="${R.desde}" min="${ENT_DESDE}" max="${hoy}" onchange="entRango('desde',this.value,${M})" aria-label="Desde"><span>al</span><input type="date" value="${R.hasta}" min="${ENT_DESDE}" max="${hoy}" onchange="entRango('hasta',this.value,${M})" aria-label="Hasta"></div>
-    <div class="muted" style="font-size:12px;margin-bottom:8px">Recepciones de proveedor contra ${regHay(m)?'el Registro de inventario (por producto y cantidad)':'«Resumen» de compras'}; el mensaje para el hub usa estas fechas. Se revisa desde el ${fechaLarga(ENT_DESDE)}. ${escapeHtml(regHay(m)?regLeido():entRevisado())}</div>`;
+    <div class="adm-field pv-fechas" style="margin:0 0 6px"><span>Recibidas del</span><input type="date" value="${R.desde}" min="${entMin(st)}" max="${hoy}" onchange="entRango('desde',this.value,${M})" aria-label="Desde"><span>al</span><input type="date" value="${R.hasta}" min="${entMin(st)}" max="${hoy}" onchange="entRango('hasta',this.value,${M})" aria-label="Hasta"></div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">Recepciones de proveedor contra ${regHay(m)?'el Registro de inventario (por producto y cantidad)':'«Resumen» de compras'}; el mensaje para el hub usa estas fechas. Se revisa desde el ${fechaLarga(entMin(st))}. ${escapeHtml(regHay(m)?regLeido():entRevisado())}</div>`;
   if(!ENT.manana.length) return head+`<div class="warn-box ok">${regHay(m)?'En estas fechas no hay entradas pendientes ni con diferencias en los registros que ya llegaron.':'En estas fechas todo lo recibido de proveedores ya tiene entrada en el sistema.'}</div>`;
   const prov=c=>escapeHtml(c.proveedor||areaName(c.area)), oc=c=>(c.num_oc||[]).length?' · OC '+c.num_oc.map(escapeHtml).join(', '):'';
   return head+ENT.manana.map(([hub, g], hi)=>`<div class="adm-row ent-hub"><b>${escapeHtml(hubName(hub))}</b>
@@ -7790,7 +7794,7 @@ async function admCalendario(el, m='admin'){
     if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.envio) r.envio=d.envio; // latest snapshot: «Cerrar recepción» opens it
   }
   try{ await entLoad(); }catch(_){ ENT.sinTabla=true; } // entradas en el sistema: never blocks the calendar
-  if(m==='admin'){ try{ await regLoad(st.hub, ymdAdd(gridIni,-14), ymdAdd(gridFin, REG_DIAS)); }catch(_){ REG.sinTabla=true; } }
+  if(m==='admin'){ try{ await regLoad(st.hub, ymdAdd(gridIni,-14), ymdAdd(gridFin, 5)); }catch(_){ REG.sinTabla=true; } }
   // Acomodo (Jose, 2026-12-03): how much of each supplier reception was put away; latest answer per product wins
   let acoEvs=[]; try{ acoEvs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(st.hub)}&tipo=eq.acomodo&fecha=gte.${ymdAdd(gridIni,-14)}&fecha=lte.${gridFin}&select=session_id,sku_key,detalle&order=id.asc`); }catch(_){ acoEvs=null; }
   const acoBy=new Map(); for(const e of acoEvs||[]){ if(!acoBy.has(e.session_id)) acoBy.set(e.session_id, new Map()); acoBy.get(e.session_id).set(e.sku_key, e); }

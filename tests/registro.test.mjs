@@ -1,6 +1,6 @@
 // Closed supplier receptions vs the daily «Registro de inventario» (Admin → Calendario). Run: node tests/registro.test.mjs
 // Evals ENTRADAS-PURE + REGISTRO-PURE of index.html and the CSV reader of the Edge Function rec-registro. The replay needs the
-// gitignored fixtures/registro-2026-12.json (closes and entradas of 8–22 Dec 2026); skipped when missing.
+// gitignored fixtures/registro-ch-2026-12-22.json (CH Guadalupe, one day); skipped when missing.
 import { readFileSync, existsSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { fileURLToPath } from 'node:url';
@@ -29,13 +29,12 @@ test('equal → verde; renamed product found by its barcode', () => {
   const r = uno(S('a', [L('7501', 'Leche entera', 5), L('7502', 'Refresco lata cola 12pz', 2)]), { '2026-12-10': [F('Leche entera', '7501', 5), F('Refresco cola (12-pack)', '07502', 2)] });
   assert.equal(r.estado, 'verde'); assert.equal(r.dia, '2026-12-10');
 });
-test('no file yet → espera; file loaded without it → amarillo; entered two days later → verde', () => {
+test('no file yet → espera; file loaded without it → amarillo; entered another day → still not uploaded', () => {
   const s = S('a', [L('7501', 'Leche', 5)]);
   assert.equal(uno(s, {}).estado, 'espera');
   assert.equal(uno(s, { '2026-12-10': [F('Pan', '9', 5)] }).estado, 'amarillo');
   assert.equal(uno(s, { '2026-12-11': [F('Pan', '9', 5)] }).estado, 'espera');
-  const r = uno(s, { '2026-12-10': [], '2026-12-12': [F('Leche', '7501', 5)] });
-  assert.equal(r.estado, 'verde'); assert.equal(r.dia, '2026-12-12');
+  assert.equal(uno(s, { '2026-12-10': [], '2026-12-11': [F('Leche', '7501', 5)] }).estado, 'amarillo');
 });
 test('Cookie Stop: same barcode on another product is not an entrada, and says where it went', () => {
   const s = S('a', [L('767320', 'Galleta artesanal zarzamora Calii 90g', 32), L('767351', 'Galleta artesanal brownie Calii 90g', 32)]);
@@ -63,22 +62,22 @@ test('same upload: a product never received, and one probably entered under a si
   assert.deepEqual(r.difs.map(d => d.producto), ['Yoghurt fresa Yoplait 220g', 'Chicle']);
   assert.match(r.difs[0].nota, /1kg/);
 });
+test('mix-up anywhere in the file: similar product, same amount, nobody received it', () => {
+  const s = S('a', [L('1', 'Milanesa de pollo orgánica Tru 500g', 12)]);
+  const r = uno(s, { '2026-12-10': [F('Milanesa de pollo orgánica Tru 1kg', '2', 12), F('Jabón', '3', 12)] });
+  assert.equal(r.estado, 'rojo'); assert.match(r.difs[0].nota, /1kg/);
+  assert.equal(uno(s, { '2026-12-10': [F('Milanesa de pollo orgánica Tru 1kg', '2', 9)] }).estado, 'amarillo');
+});
 test('Kg within the scale tolerance; nothing received is left out; old close → sin_detalle', () => {
   assert.equal(uno(S('a', [L('name:pollo', 'Pollo', 10, { kgpz: 'Kg' })]), { '2026-12-10': [F('Pollo', '', 10.4, '12:00:00.000', { kg: 1 })] }).estado, 'verde');
   assert.equal(uno(S('a', [L('1', 'Leche', 0)]), {}), undefined);
   assert.equal(uno(S('a', undefined), {}).estado, 'sin_detalle');
 });
 
-const fx = join(root, 'fixtures/registro-2026-12.json');
-if (existsSync(fx)) test('replay 8–22 Dec: every hub', () => {
-  const { dias, sesiones } = JSON.parse(readFileSync(fx, 'utf8')), t = {};
-  let danone, scorpion;
-  for (const hub of Object.keys(dias)) for (const [sid, r] of regRevisar(sesiones.filter(s => s.hub === hub), dias[hub])) {
-    t[r.estado] = (t[r.estado] || 0) + 1;
-    if (/contry__pd-danone__2026-12-09/.test(sid)) danone = r;
-    if (/condesa__pd-scorpion/.test(sid)) scorpion = r;
-  }
-  assert.deepEqual(t, { verde: 179, rojo: 22, espera: 16, amarillo: 2 });
-  assert.equal(danone.doble, true); assert.equal(scorpion.estado, 'amarillo');
-}); else console.log('skip replay: fixtures/registro-2026-12.json missing');
+const fx = join(root, 'fixtures/registro-ch-2026-12-22.json');
+if (existsSync(fx)) test('replay CH Guadalupe 22 Dec: every order uploaded and equal but the Bebida Viva reposición', () => {
+  const { filas, sesiones } = JSON.parse(readFileSync(fx, 'utf8')), r = regRevisar(sesiones, { '2026-12-22': filas });
+  const no = [...r].filter(([, e]) => e.estado !== 'verde');
+  assert.equal(r.size, sesiones.length); assert.deepEqual(no.map(([id, e]) => [id.split('__')[1], e.estado]), [['pd-bebida-viva--rp', 'amarillo']]);
+}); else console.log('skip replay: fixtures/registro-ch-2026-12-22.json missing');
 console.log(n + ' tests passed');
