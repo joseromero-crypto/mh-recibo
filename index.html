@@ -1542,9 +1542,14 @@ function pdKey(o){ return o.num_oc || (provSlug(o.proveedor)+'|'+o.fecha_entrega
 const DOW=['dom','lun','mar','mié','jue','vie','sáb'];
 function dowCorto(ymd){ return DOW[new Date(ymd+'T12:00:00Z').getUTCDay()]; }
 // «entrega hoy» · «programada jue 14» · «atrasada: era el lun 10»
+// An OC due more than PD_DIAS_LISTA days ahead stays out of the lists and shows only when searched (2026-12-21: Retto reached
+// Condesa with its OC moved to 6 Jan, 16 days later, and nobody could find it).
+const PD_DIAS_LISTA=14;
+function pdLejos(o){ return daysBetween(todayStr(), o.fecha_entrega)>PD_DIAS_LISTA; }
 function pdFechaLabel(ymd){
   const t=todayStr(), d=Number(String(ymd).slice(8,10));
   if(ymd===t) return 'entrega hoy';
+  if(daysBetween(t, ymd)>PD_DIAS_LISTA) return `programada ${dowCorto(ymd)} ${fechaLarga(ymd)}`; // another month: say which
   return ymd>t ? `programada ${dowCorto(ymd)} ${d}` : `atrasada: era el ${dowCorto(ymd)} ${d}`;
 }
 function sameName(a,b){ return normName(a)===normName(b); }
@@ -1723,9 +1728,9 @@ function pdPickProvIdx(i){ pdPickProv(INI._provList[i]); }
 // Long lists (≥ 5 suppliers): search bar + «Ver todos los proveedores»; open receptions always stay visible.
 // Filters in place, no re-render: the input keeps focus and the keyboard stays up.
 function pdFiltrar(v){
-  INI.pdQ=v||''; const q=normName(INI.pdQ), corta=!document.getElementById('pd-buscar'); let n=0;
+  INI.pdQ=v||''; const q=normName(INI.pdQ), sb=document.getElementById('pd-buscar'), corta=!sb || sb.dataset.corta==='1'; let n=0;
   document.querySelectorAll('#inicio-body .pd-prov[data-q]').forEach(b=>{
-    const ok=corta || (q ? b.dataset.q.includes(q) : (INI.pdTodos || b.dataset.fijo==='1'));
+    const ok=q && sb ? b.dataset.q.includes(q) : b.dataset.lejos!=='1' && (corta || INI.pdTodos || b.dataset.fijo==='1');
     b.classList.toggle('oculto', !ok); if(ok && q) n++; });
   document.querySelectorAll('#inicio-body .pd-list').forEach(l=>l.classList.toggle('oculto', !!l.querySelector('.pd-prov[data-q]') && !l.querySelector('.pd-prov:not(.oculto)')));
   const nada=document.getElementById('pd-buscar-nada'); if(nada) nada.style.display=q && !n?'':'none';
@@ -1799,33 +1804,39 @@ function pdStepHtml(){
   const abiertas=[...P.abiertas.values()].map(s=>({ s, name:s.proveedor||PD_NAMES[s.area]||s.area }));
   abiertas.forEach(a=>provs.delete(normName(a.name)));
   const near=o=>Math.abs(daysBetween(t,o.fecha_entrega))*2+(o.fecha_entrega>t?1:0);
-  const pend=[...provs.values()].filter(p=>p.pend.length).sort((a,b)=>Math.min(...a.pend.map(near))-Math.min(...b.pend.map(near)) || a.name.localeCompare(b.name,'es'));
-  const rec=[...provs.values()].filter(p=>!p.pend.length);
+  // suppliers whose only pending OCs are far ahead (pdLejos): their button exists but shows only while searching
+  const lejos=[...provs.values()].filter(p=>p.pend.length && !p.rec.length && p.pend.every(pdLejos)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  const pend=[...provs.values()].filter(p=>p.pend.some(o=>!pdLejos(o))).sort((a,b)=>Math.min(...a.pend.map(near))-Math.min(...b.pend.map(near)) || a.name.localeCompare(b.name,'es'));
+  const rec=[...provs.values()].filter(p=>p.rec.length && p.pend.every(pdLejos));
   INI._provList=[];
   // Reposiciones (reposiciones-plan, 2026-12-08): the supplier brings what the FDR says we're owed
   const nRp=P.repos?P.repos.size:0;
   let h0=rpHubOk(INI.hub)?`<button class="choice big" style="width:100%;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center" onclick="rpAbrir()"><span>Reposición<span class="pd-sub" style="display:block;font-weight:500">El proveedor trae lo del formato de devolución</span></span>${nRp?`<span class="tag orange">${nRp} abierta${nRp===1?'':'s'}</span>`:''}</button>`:'';
   // Search (2026-12-01, CH Guadalupe has many open OCs): supplier name or Num Oc; filters the buttons in place (pdFiltrar)
   const ocsDe=name=>{ const p=provs.get(normName(name)); return p?[...p.pend, ...p.rec].map(o=>o.num_oc||'').join(' '):''; };
-  const total=abiertas.length+provs.size;
+  const total=abiertas.length+provs.size-lejos.length;
   // hidden by default when the search shows (pdFiltrar runs after every render and decides)
-  const btn=(name, sub, cls='', buscar=true, fijo=false)=>{ INI._provList.push(name);
+  const btn=(name, sub, cls='', buscar=true, fijo=false, lej=false)=>{ INI._provList.push(name);
     const dq=buscar?normName(name+' '+ocsDe(name)):'';
-    return `<button class="choice pd-prov ${cls}${buscar && total>=5 && !fijo?' oculto':''}"${buscar?` data-q="${escapeHtml(dq)}"`:''}${fijo?' data-fijo="1"':''} onclick="pdPickProvIdx(${INI._provList.length-1})"><span>${escapeHtml(name)}</span><span class="pd-sub">${sub}</span></button>`; };
+    return `<button class="choice pd-prov ${cls}${lej || (buscar && total>=5 && !fijo)?' oculto':''}"${lej?' data-lejos="1"':''}${buscar?` data-q="${escapeHtml(dq)}"`:''}${fijo?' data-fijo="1"':''} onclick="pdPickProvIdx(${INI._provList.length-1})"><span>${escapeHtml(name)}</span><span class="pd-sub">${sub}</span></button>`; };
   let h=h0;
-  if(total>=5) h+=`<div style="margin-bottom:8px"><input id="pd-buscar" class="text-input" type="search" placeholder="Buscar proveedor u OC" autocomplete="off" value="${escapeHtml(INI.pdQ)}" oninput="pdFiltrar(this.value)"></div>
+  if(total>=5 || lejos.length) h+=`<div style="margin-bottom:8px"><input id="pd-buscar" data-corta="${total>=5?'':'1'}" class="text-input" type="search" placeholder="Buscar proveedor u OC" autocomplete="off" value="${escapeHtml(INI.pdQ)}" oninput="pdFiltrar(this.value)"></div>
     <div id="pd-buscar-nada" class="muted" style="margin-bottom:8px;display:none">Ningún proveedor u OC coincide.</div>`;
   if(abiertas.length) h+=`<div class="pd-list">`+abiertas.map(a=>btn(a.name, `<span class="tag orange">recepción abierta</span> desde ${a.s.fecha===t?'hoy':fechaLarga(a.s.fecha)} ${localHM(new Date(a.s.abierta))}`, '', true, true)).join('')+`</div>`;
-  if(pend.length) h+=`<div class="pd-list">`+pend.map(p=>{
+  const filaPend=(p, lej)=>{
       const best=p.pend.slice().sort((a,b)=>near(a)-near(b))[0], same=p.pend.filter(o=>o.fecha_entrega===best.fecha_entrega);
       const n=new Set(same.flatMap(o=>o.lineas.map(l=>l.codigo||l.producto))).size;
       const extra=p.pend.length>same.length?` · +${p.pend.length-same.length} orden${p.pend.length-same.length===1?'':'es'} más`:'';
-      return btn(p.name, `${n} producto${n===1?'':'s'} · ${pdFechaLabel(best.fecha_entrega)}${extra}`);
-    }).join('')+`</div>`;
+      return btn(p.name, `${n} producto${n===1?'':'s'} · ${pdFechaLabel(best.fecha_entrega)}${extra}`, '', true, false, lej);
+    };
+  if(pend.length) h+=`<div class="pd-list">`+pend.map(p=>filaPend(p, false)).join('')+`</div>`;
   if(!abiertas.length && !pend.length) h+=`<div class="info-card">No hay órdenes de proveedor abiertas para este hub.</div>`;
   if(rec.length) h+=`<div class="pd-list">`+rec.map(p=>btn(p.name, `recibida ${fechaLarga(pdRecibida(p.rec[p.rec.length-1]))}`, 'pd-done')).join('')+`</div>`;
-  const nOc=pend.reduce((a,p)=>a+p.pend.length,0); // pending OCs (the list also shows suppliers already received)
-  if(total>=5 && provs.size) h+=`<button id="pd-todos" class="btn btn-secondary btn-block" style="margin-top:8px" data-n="${nOc}" onclick="pdVerTodos()">Ver OC programadas (${nOc})</button>`;
+  if(lejos.length) h+=`<div class="pd-list oculto">`+lejos.map(p=>filaPend(p, true)).join('')+`</div>`;
+  const nOc=pend.reduce((a,p)=>a+p.pend.filter(o=>!pdLejos(o)).length,0); // pending OCs (the list also shows suppliers already received)
+  if(total>=5 && provs.size>lejos.length) h+=`<button id="pd-todos" class="btn btn-secondary btn-block" style="margin-top:8px" data-n="${nOc}" onclick="pdVerTodos()">Ver OC programadas (${nOc})</button>`;
+  const nLejos=[...provs.values()].reduce((a,p)=>a+p.pend.filter(pdLejos).length,0);
+  if(nLejos) h+=`<div class="muted" style="font-size:13px;margin-top:8px">¿No está en la lista? Hay ${nLejos} OC con entrega en más de ${PD_DIAS_LISTA} días: búscala${nLejos===1?'':'s'} por proveedor o número de OC.</div>`;
   // «Otro proveedor» (plan §6.1): any supplier from the sheet; no order → the §3.5 message
   if(INI.otro==null) h+=`<button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="pdOtro('')">Otro proveedor</button>`;
   else {
@@ -1860,7 +1871,7 @@ function pdPanelHtml(){
     if(rec.length) h+=`<div class="muted" style="font-size:13px;margin-bottom:8px">${rec.map(o=>`${o.num_oc?'OC '+escapeHtml(o.num_oc):pdFechaLabel(o.fecha_entrega)}: recibida ${fechaLarga(pdRecibida(o))}`).join(' · ')}</div>`;
     return h+releer+`<div class="muted" style="font-size:12px;margin-top:6px;text-align:center">Leída ${P.data.leido?localHM(new Date(P.data.leido)):''}</div>`;
   }
-  const par=(P.data.ordenes||[]).find(o=>!sameName(o.proveedor, prov) && sameName(pdBase(o.proveedor), pdBase(prov)) && !pdRecibida(o));
+  const par=(P.data.ordenes||[]).find(o=>!sameName(o.proveedor, prov) && sameName(pdBase(o.proveedor), pdBase(prov)) && !pdRecibida(o) && !pdLejos(o));
   if(par) h+=`<div class="note">También hay orden de <b>${escapeHtml(par.proveedor)}</b>. Se recibe aparte, con su propia factura.</div>`;
   // which orders arrived (§6.1: several OCs → tick; default = the nearest date)
   if(pend.length>1 || rec.length){
@@ -2227,7 +2238,7 @@ async function pdRecibirLive(){
 }
 function pdOtrasDe(d, ses){
   const keys=new Set(S.envio.orden.ocs.map(o=>o.key));
-  S.pdOtras=d.ordenes.filter(o=>sameName(o.proveedor, S.envio.orden.proveedor) && !keys.has(pdKey(o)) && !(ses && ses.recibidas.has(pdKey(o))));
+  S.pdOtras=d.ordenes.filter(o=>sameName(o.proveedor, S.envio.orden.proveedor) && !keys.has(pdKey(o)) && !pdLejos(o) && !(ses && ses.recibidas.has(pdKey(o))));
 }
 // «Volver a leer la orden»: same OCs, fresh from the sheet. A change writes a new snapshot in the same session
 // (reemplazo, orden_releida) and every line is recomputed; the counts never move (they are physical).
@@ -8694,7 +8705,19 @@ function demoGenerar(){
         '«Tomar otra foto» (cualquier imagen) → la nueva lectura sale bien y compara sin preguntas'],
       como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → Empezar recepción → elige su factura de la lista.' };
   }
-  const contactos={ 'Cafés Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Mission Foods':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
+  /* ── Granolas Prueba (2026-12-21, Retto at Condesa): the OC is dated 16 days ahead → not in the list, found by search ── */
+  {
+    const prov='Granolas Prueba', num=oc();
+    const P=(codigo, producto, pedido, sm)=>linea({ code:codigo, producto }, 0, { sku_marca:sm, pedido, temp:'Ambiente', caducidad_min:addDaysStr(hoy,PD_DIAS_LISTA+2+90) }); // like the bridge: delivery date + 90
+    const ls=[P('7509990005001','Barras de granola Prueba avena 210g',12,'GP01'),P('7509990005002','Cereal artesanal Prueba quinoa 380g',12,'GP02')];
+    ordenes.push({ num_oc:num, proveedor:prov, fecha_entrega:addDaysStr(hoy,PD_DIAS_LISTA+2), comercial:'Ana Prueba', comprador:'Luis Prueba', lineas:ls });
+    invoices.push({ area:pdArea(prov), read_id:'demo-fac-gp', rec:{ supplier:prov, printed_supplier:'GRANOLAS PRUEBA SA DE CV', reference:'GP-'+int(10000,99999), totals_ok:true, warnings:[], rows:ls.map((l,i)=>invRow(i+1, l, l.pedido)) } });
+    ent.gp={ key:'gp', titulo:prov, prov, items:ls.map(l=>it({ code:l.codigo, producto:l.producto },{ llego:l.pedido, tipo:'ok' })),
+      espera:['No sale en «Ver OC programadas»: su entrega es en más de '+PD_DIAS_LISTA+' días (abajo dice cuántas OC hay así)',
+        `Sale al buscar «granolas» o «${num}», con su fecha completa`,'«Empezar recepción» pregunta «¿Ya llegó esta orden de Granolas Prueba?»',`Caducidad mínima ${dmy(addDaysStr(hoy,90))}: se cuenta desde hoy, no desde la fecha de la OC`],
+      como:'Inicio → <b>Proveedor directo</b> → cualquier hub → busca <b>'+prov+'</b> → Empezar recepción.' };
+  }
+  const contactos={ 'Granolas Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Cafés Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Mission Foods':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Bimbo':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Lácteos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' }, 'Abarrotes Prueba':{ comercial:'Ana Prueba', comprador:'Marta Prueba' }, 'Refrescos Prueba':{ comercial:'Ana Prueba', comprador:'Luis Prueba' } };
   /* ── Comercial → Códigos (comercial-plan §3a): «Código incorrecto en sistema» scans already in the table, planted once per
      test (DEMO.st.codPlantado). SKU by barcode, SKU by exact name, no SKU, one scanned code on two products, and one more. ── */
   const codigosEspera=[];
@@ -8843,7 +8866,7 @@ function demoGenerar(){
       '«Descargar múltiples órdenes» → Hoy → «Seleccionar todas»: 3 (ya con una capturada, las pendientes salen marcadas); la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',
       'Buscar «jugos» + Ayer: 1 orden');
   }
-  DEMO.data={ ent, capEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, capEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Granolas Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}

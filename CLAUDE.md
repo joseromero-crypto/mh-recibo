@@ -86,6 +86,12 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   + «Ver OC programadas (n)» (n = pending OCs) / «Ocultar la lista»; open receptions stay visible. `pdFiltrar` hides buttons in place
   after every render (`INI.pdQ`, `INI.pdTodos`, `data-fijo`); «Otro proveedor» results aren't filtered. One query (`pdSesiones`) finds open pd receptions and which OCs a closed one covered
   (`abrir`/`cerrar` `detalle.ocs` = pdKey list: num_oc, or `{provSlug}|{fecha}`). No order → no reception (§3.5).
+- **OCs due in more than 14 days: search only (2026-12-21, Jose; Condesa received Retto with its OC moved to 6 Jan, 16 days ahead, and
+  nobody could find it; 29 of 240 open OCs were hidden, 26 of them dated 6 Jan).** The bridge used to drop them; now it sends every
+  Programado OC from today − 14 on, no upper limit. The app decides: `pdLejos(o)` (> `PD_DIAS_LISTA`=14 days ahead) → never in the list, in
+  «Ver OC programadas (n)», in «También hay otra orden» or in the Bimbo/Marinela note; found by «Buscar proveedor u OC» (button
+  `data-lejos`; the search also shows on hubs with < 5 suppliers when there is one) and by «Otro proveedor», with the month in the date.
+  A line under the list says how many there are. «¿Ya llegó esta orden?» covers the start. Modo prueba: «Granolas Prueba».
 - Empezar recepción (`pdEmpezar`) re-reads the supplier with `&fresh=1`, sums the ticked OCs per sku_key and writes
   `envios/{slug}/pd-{prov}/{fecha}__{epochMs}.json` with `origen:'proveedor'`, `orden:{proveedor, ocs, num_oc,
   fechas_entrega, leido, comercial, comprador}`; lines carry `caducidad_min`, `temp`, `sku_marca`. No CSV. No phones anywhere. The CH stale-file modal skips these.

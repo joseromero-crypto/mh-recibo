@@ -39,7 +39,8 @@
  *   → { leido, ordenes:[{num_oc, proveedor, fecha_entrega, comercial, comprador, lineas:[…]}], contactos,
  *       proveedores[, catalogo], avisos }   or   { error }
  *   - One orden per Num Oc (two Bimbo OCs on the same day are two órdenes). Rows without Num Oc («-») are grouped by
- *     supplier + date. Window: Fecha de entrega from today − 14 to today + 14 (America/Monterrey).
+ *     supplier + date. Fecha de entrega from today − 14 on (America/Monterrey), no upper limit since 2026-12-21: a supplier can
+ *     come weeks early (Retto at Condesa, OC dated 16 days later). The app lists 14 days ahead; later ones only by search.
  *   - &proveedor narrows ordenes/contactos to one supplier and adds `catalogo` (that supplier's Catalogo2 rows for the
  *     hub's city: names/units for products not in the order).
  *   - The parsed answer is cached 30 s per hub; &fresh=1 skips the cache (compras may have just edited the sheet).
@@ -47,7 +48,7 @@
  * No phone numbers are returned (names only).
  */
 const TZ = 'America/Monterrey';
-const VENTANA_DIAS = 14;
+const VENTANA_DIAS = 14;   // days back; ahead there is no limit (the app decides what to list: PD_DIAS_LISTA)
 const CACHE_SEG = 30;
 const MASTER = '14-Wt08IJuNc7e5nKA0R_omBHc0JY2olSxu_FCCVHOLQ';
 const TABS = { ordenes: 'Base datos Compras', catalogo: 'Catalogo2', proveedores: 'Proveedores',
@@ -338,7 +339,7 @@ function parsearHub_(slug, ctx) {
   const master = (ctx && ctx.master) || libro_(MASTER, [TABS.catalogo, TABS.proveedores, TABS.ordenes]);
   const tz = TZ;
   const hoy = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  const desde = addDays_(hoy, -VENTANA_DIAS), hasta = addDays_(hoy, VENTANA_DIAS);
+  const desde = addDays_(hoy, -VENTANA_DIAS);
   const avisos = [];
   const ciudadKey = provKey_(cfg.ciudad);
 
@@ -392,7 +393,7 @@ function parsearHub_(slug, ctx) {
     if (C.status != null && txt_(r.v[C.status]) && !/^programad/i.test(txt_(r.v[C.status]))) return;
     const fecha = fecha_(r.v[C.fecha], r.d[C.fecha], tz);
     if (!fecha) { if (txt_(r.d[C.fecha])) avisos.push('Fila ' + r.n + ': fecha «' + r.d[C.fecha] + '»'); return; }
-    if (fecha < desde || fecha > hasta) return;
+    if (fecha < desde) return;
     const pedido = num_(r.v[C.pedido]);
     if (!(pedido > 0)) return;
     const numOc = C.num_oc != null ? txt_(r.v[C.num_oc]).replace(/^-$/, '') : '';

@@ -141,7 +141,7 @@ orders). Read-only: it never writes to any sheet.
 
 - Config inside the script: `MASTER` id, `HUBS` (app slug → Hub code + city), `CIUDADES` (city → reference hub file
   for Encargados + «Inv {city}»).
-- One orden per Num Oc. Window: Fecha from today − 14 to today + 14, `Programado` only. Which were already received
+- One orden per Num Oc. Window: Fecha from today − 14 on (no upper limit since 2026-12-21; the app lists 14 days ahead and finds later ones by search), `Programado` only. Which were already received
   in the app is the app's job (a Retool close removes the order from the master anyway).
 - `catalogo` (only with `&proveedor`): that supplier's Catalogo2 rows for the hub's city. `avisos`: unreadable dates,
   missing tabs, a city without reference file.
