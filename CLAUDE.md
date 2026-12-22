@@ -814,13 +814,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   approved with the rest. A search, or the fecha corta/dañadas and estado filters, look at all products.
 - **Reception CSV downloads have fixed columns (2026-12-16, Jose: tech builds Retool's upload on them).** `reporteCsvFijo`
   runs at download (closed view, Admin → Recepciones), so old reports come out the same too: supplier = `PD_REPORT_COLS` +
-  `FAC_COLS` + `SKU_COLS` (26 since 2026-12-22, invoice columns blank when there's no review), CH = `REPORT_COLS` + «Entregas» (20; «1: 5 · 2: 4» replaces the
+  `FAC_COLS`, with `SKU_COLS` right before «Código» (26 since 2026-12-22, invoice columns blank when there's no review), CH = `REPORT_COLS` + «Entregas» (20; «1: 5 · 2: 4» replaces the
   stored `Entrega n` columns), parcial = `PARCIAL_COLS` (15). Stored files are unchanged. Never add, rename or reorder a
   column without telling tech first. **One type per column (2026-12-17, Jose; mixed columns break Retool's upload):** Excedente =
   «Sí» or blank (a known quantity goes to Notas), Armado = number or blank (the stored «—» is dropped). Folio factura, Posición
   and the barcodes are text even when they're all digits.
   **SKU Calii + SKU Proveedor (2026-12-22, tech asked; Condesa The Cookie Stop C2613992: Retool matches by barcode and 11 barcodes
-  belong to two products of one city, so it registered gelatos instead of galletas).** Last two columns, supplier files only, worked
+  belong to two products of one city, so it registered gelatos instead of galletas).** Right before «Código» (Jose), supplier files only, worked
   out at download (`reporteCsvSku`, async; every supplier download goes through it). `skuCalii` is now name first (`/* SKU-PURE */`,
   `node tests/sku.test.mjs`): exact name → same name with the pack written another way («(4-pack)» = «(4pz)»: Masterview renames) →
   the order's `nuevo.sku` → the barcode's product; the last two only when the names agree (`skuParecido`), because both were found

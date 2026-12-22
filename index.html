@@ -6094,13 +6094,13 @@ function fdrImprimir(){ document.body.classList.add('fdr-print'); window.print()
 function fdrCerrar(){ idCamCerrar(); const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
 window.addEventListener('afterprint', ()=>document.body.classList.remove('fdr-print'));
 // Downloads always carry the same columns in the same order (2026-12-16, Jose: tech builds Retool's upload on them), whatever
-// the stored report has: supplier = PD_REPORT_COLS + FAC_COLS + SKU_COLS (blank without an invoice review; older reports lack some),
+// the stored report has: supplier = PD_REPORT_COLS + FAC_COLS, SKU_COLS right before «Código» (blank without an invoice review; older reports lack some),
 // CH = REPORT_COLS + «Entregas» («1: 5 · 2: 4», instead of one «Entrega n» column per partial close), parcial = PARCIAL_COLS.
 // Changing any of these lists changes what Retool receives: tell tech first.
 function reporteCsvFijo(csv, skus){ // skus: supplier only, one [SKU Calii, SKU Proveedor] per row
   const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }), f=p.meta.fields||[];
   const pd=f.includes('Pedido'), parcial=f.includes('Recibido acumulado'), ent=f.filter(k=>/^Entrega \d+$/.test(k));
-  const cols=pd?PD_REPORT_COLS.concat(FAC_COLS, skus?SKU_COLS:[]):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
+  const cols=pd?PD_REPORT_COLS.concat(FAC_COLS).flatMap(k=>skus && k==='Código'?SKU_COLS.concat(k):k):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
   // One type per column (2026-12-17, Jose: a column mixing numbers and text breaks Retool's upload). Excedente is always «Sí» or
   // blank, a known quantity moves to Notas; CH's Armado is a number or blank, never «—».
   const exc=r=>pd && parseNum(r['Excedente'])>0 ? `Excedente devuelto: ${r['Excedente']} ${r['Und']==='Paquete'?'paquetes':r['Und']==='Kg'?'kg':'pz'}` : '';
@@ -6108,7 +6108,7 @@ function reporteCsvFijo(csv, skus){ // skus: supplier only, one [SKU Calii, SKU 
     :k==='Excedente'?(exc(r)||r[k]==='Sí'?'Sí':''):k==='Notas'?[r[k], exc(r)].filter(Boolean).join(' · '):k==='Armado'&&r[k]==='—'?'':r[k];
   return [cols].concat((p.data||[]).map((r,i)=>cols.map(k=>{ const c=skus&&pd?SKU_COLS.indexOf(k):-1; return c<0?val(r,k):skus[i][c]; }))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
-/* «SKU Calii» and «SKU Proveedor», the last two columns of every supplier download (2026-12-22, tech asked for them: Retool matched
+/* «SKU Calii» and «SKU Proveedor», right before «Código» in every supplier download (2026-12-22, tech asked for them: Retool matched
    by barcode). Worked out at download, so old reports carry them too; the stored file doesn't change. SKU Proveedor = Retool's
    own for the hub's city (rec_sku_proveedor, sql/sku-proveedor.sql), else the one on the OC. `sin` = received products with no
    SKU Calii: the column stays blank and the person is told. */
