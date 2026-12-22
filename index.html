@@ -5271,7 +5271,7 @@ function openCaptura(slug){
 }
 // Back from «Ver»: same filters, fresh list (it may have been corrected or downloaded there)
 function capVolver(){ if(!CAP){ goInicio(); return; } showScreen('screen-captura'); capRender(); capLoad(); }
-const CAP_COLS='id,session_id,hub,area,fecha,receptor,tipo,ts,proveedor:detalle->>proveedor,num_oc:detalle->num_oc,lineas:detalle->lineas,diferencias:detalle->diferencias,receptores:detalle->receptores,reporte:detalle->>reporte,reposicion:detalle->reposicion,accion:detalle->>accion,ok:detalle->ok,cierre:detalle->cierre';
+const CAP_COLS='id,session_id,hub,area,fecha,receptor,tipo,ts,proveedor:detalle->>proveedor,num_oc:detalle->num_oc,lineas:detalle->lineas,diferencias:detalle->diferencias,receptores:detalle->receptores,reporte:detalle->>reporte,envio:detalle->>envio,reposicion:detalle->reposicion,accion:detalle->>accion,ok:detalle->ok,cierre:detalle->cierre';
 async function capLoad(){
   const C=CAP; if(!C) return;
   if(C.f.rango){ const n=capRangoDe(C.f.rango); if(n.del!==C.f.del || n.al!==C.f.al){ Object.assign(C.f, n); if(document.getElementById('cap-rango')) capRangoRender(); } } // left open past midnight: «Hoy» moves
@@ -5388,8 +5388,8 @@ async function capVer(sid){
 function capDescargar(sid){
   return capOcupado(async()=>{
     const r=capOf(sid); if(!r) return;
-    let csv; try{ csv=reporteCsvFijo(await capCsv(r)); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
-    downloadText(`${fileSafe([capProv(r), capOc(r), r.dia].filter(Boolean).join(' '))}.csv`, csv);
+    let x; try{ x=await reporteCsvSku(await capCsv(r), r); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
+    downloadText(`${fileSafe([capProv(r), capOc(r), r.dia].filter(Boolean).join(' '))}.csv`, x.csv); skuAviso(x.sin);
     await capMarcar([r], { accion:'descarga', desde:'captura' });
   });
 }
@@ -5435,11 +5435,11 @@ function capMultiBajar(){
   const M=CAP.m, rs=capMultiElegidas(); if(!rs.length) return;
   return capOcupado(async C=>{
     // All or nothing: a file missing one order would look complete
-    const res=await Promise.all(rs.map(r=>capCsv(r).then(t=>({ r, csv:reporteCsvFijo(t) }), e=>({ r, e }))));
+    const res=await Promise.all(rs.map(r=>capCsv(r).then(t=>reporteCsvSku(t, r)).then(x=>({ r, csv:x.csv, sin:x.sin }), e=>({ r, e }))));
     const mal=res.filter(x=>x.e);
     if(mal.length){ toast(mal.some(x=>isNetErr(x.e))?'Sin conexión: no se descargó nada':`No se descargó nada: falta el reporte de ${mal.map(x=>capProv(x.r)).join(', ')}. Quítala e intenta de nuevo.`, 6000); return; }
     let csv; try{ csv=capJuntar(res.map(x=>x.csv)); }catch(e){ toast('No se descargó nada: '+e.message, 5000); return; }
-    downloadText(`captura_${C.hub}_${M.dia}_${rs.length}-ordenes.csv`, csv);
+    downloadText(`captura_${C.hub}_${M.dia}_${rs.length}-ordenes.csv`, csv); skuAviso([...new Set(res.flatMap(x=>x.sin))]);
     await capMarcar(rs, { accion:'descarga', desde:'multiple', lote:newUid(), ordenes:rs.length });
     M.hecho=rs.length;
   });
@@ -6094,22 +6094,49 @@ function fdrImprimir(){ document.body.classList.add('fdr-print'); window.print()
 function fdrCerrar(){ idCamCerrar(); const el=document.getElementById('fdr'); if(el) el.remove(); document.body.classList.remove('fdr-print'); if(FDR_ID){ URL.revokeObjectURL(FDR_ID); FDR_ID=null; } }
 window.addEventListener('afterprint', ()=>document.body.classList.remove('fdr-print'));
 // Downloads always carry the same columns in the same order (2026-12-16, Jose: tech builds Retool's upload on them), whatever
-// the stored report has: supplier = PD_REPORT_COLS + FAC_COLS (blank without an invoice review; older reports lack some),
+// the stored report has: supplier = PD_REPORT_COLS + FAC_COLS + SKU_COLS (blank without an invoice review; older reports lack some),
 // CH = REPORT_COLS + «Entregas» («1: 5 · 2: 4», instead of one «Entrega n» column per partial close), parcial = PARCIAL_COLS.
 // Changing any of these lists changes what Retool receives: tell tech first.
-function reporteCsvFijo(csv){
+function reporteCsvFijo(csv, skus){ // skus: supplier only, one [SKU Calii, SKU Proveedor] per row
   const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }), f=p.meta.fields||[];
   const pd=f.includes('Pedido'), parcial=f.includes('Recibido acumulado'), ent=f.filter(k=>/^Entrega \d+$/.test(k));
-  const cols=pd?PD_REPORT_COLS.concat(FAC_COLS):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
+  const cols=pd?PD_REPORT_COLS.concat(FAC_COLS, skus?SKU_COLS:[]):parcial?PARCIAL_COLS:REPORT_COLS.concat('Entregas');
   // One type per column (2026-12-17, Jose: a column mixing numbers and text breaks Retool's upload). Excedente is always «Sí» or
   // blank, a known quantity moves to Notas; CH's Armado is a number or blank, never «—».
   const exc=r=>pd && parseNum(r['Excedente'])>0 ? `Excedente devuelto: ${r['Excedente']} ${r['Und']==='Paquete'?'paquetes':r['Und']==='Kg'?'kg':'pz'}` : '';
   const val=(r,k)=>k==='Entregas'?ent.map(e=>`${e.slice(8)}: ${r[e]||'0'}`).join(' · ')
     :k==='Excedente'?(exc(r)||r[k]==='Sí'?'Sí':''):k==='Notas'?[r[k], exc(r)].filter(Boolean).join(' · '):k==='Armado'&&r[k]==='—'?'':r[k];
-  return [cols].concat((p.data||[]).map(r=>cols.map(k=>val(r,k)))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+  return [cols].concat((p.data||[]).map((r,i)=>cols.map(k=>{ const c=skus&&pd?SKU_COLS.indexOf(k):-1; return c<0?val(r,k):skus[i][c]; }))).map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
-function descargarReporte(){
-  const I=RV.info; downloadText(I.reporte.split('/').pop(), reporteCsvFijo(RV.csv));
+/* «SKU Calii» and «SKU Proveedor», the last two columns of every supplier download (2026-12-22, tech asked for them: Retool matched
+   by barcode). Worked out at download, so old reports carry them too; the stored file doesn't change. SKU Proveedor = Retool's
+   own for the hub's city (rec_sku_proveedor, sql/sku-proveedor.sql), else the one on the OC. `sin` = received products with no
+   SKU Calii: the column stays blank and the person is told. */
+const SKU_COLS=['SKU Calii','SKU Proveedor'];
+async function skuProveedorDe(ciudad, skus){
+  if(!ciudad || !skus.length) return {};
+  const r=await sbReq(`${SB_URL}/rest/v1/rpc/rec_sku_proveedor`, { method:'POST', headers:{ 'apikey':SB_KEY, 'Authorization':`Bearer ${SB_KEY}`, 'Content-Type':'application/json' },
+    body:JSON.stringify({ p_ciudad:ciudad, p_skus:skus }) });
+  if(!r.ok){ console.warn('rec_sku_proveedor', r.status); return {}; } // not installed: the OC's
+  return (await r.json())||{};
+}
+async function reporteCsvSku(csv, { hub, envio }){
+  const p=Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true });
+  if(!(p.meta.fields||[]).includes('Pedido')) return { csv:reporteCsvFijo(csv), sin:[] }; // CH and parciales: as they were
+  if(IMGDB_READY) await IMGDB_READY;
+  const oc=new Map();
+  if(envio) try{ for(const l of JSON.parse(await sbFetch(envio)).lines||[]) oc.set(l.sku_key, l); }catch(e){ if(isNetErr(e)) throw e; }
+  const rows=(p.data||[]).map(r=>{ const l=oc.get(skuKeyOf(r['Código']||'', r['Producto'])); return { r, l, sku:skuCalii(r['Código'], r['Producto'], hub, l && l.nuevo && l.nuevo.sku) }; });
+  const prov=await skuProveedorDe(ciudadDe(hub), [...new Set(rows.map(x=>x.sku).filter(Boolean))]);
+  return { csv:reporteCsvFijo(csv, rows.map(x=>[x.sku, prov[x.sku] || (x.l && x.l.sku_marca) || ''])),
+    sin:rows.filter(x=>!x.sku && parseNum(x.r['Recibido'])>0).map(x=>x.r['Producto']) };
+}
+function skuAviso(sin){ if(sin.length) toast(`Sin SKU Calii en el CSV, revísalo a mano: ${sin.slice(0,3).join(', ')}${sin.length>3?` y ${sin.length-3} más`:''}`, 8000); }
+async function descargarReporte(){
+  const R=RV, I=R.info; let x;
+  try{ x=await reporteCsvSku(R.csv, I); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
+  if(RV!==R) return; // left the screen meanwhile
+  downloadText(I.reporte.split('/').pop(), x.csv); skuAviso(x.sin);
   // Downloaded by the hub: Captura shows it. Admin and Comercial only look, so theirs don't count
   if(RV.pd && !I.parcial && RV.from!=='admin' && RV.from!=='comercial') capMarcar([I], { accion:'descarga', desde:'recepcion' });
 }
@@ -6934,7 +6961,7 @@ function facFilas(r){ return facRecalc(r, facFilasDe(r, facFotosDe(r))); }
 function facRecalc(r, base){
   if(!FACV || DEMO){ if(FACV) FACV.recalcUlt=null; return base; }
   const I=FACV.info, lineas=facComparar({ lines:FACV.lines||[], todas:I.lineas_todas||[], rows:base, picks:FACV.picks, porNombre:facNombreOn() }).lineas;
-  const pares=facRecalcPares(base, lineas, k=>{ const l=(FACV.lines||[]).find(x=>x.sku_key===k); return l ? (skuCalii(l.barcode, l.producto, I.hub) || (l.nuevo && l.nuevo.sku) || '') : ''; });
+  const pares=facRecalcPares(base, lineas, k=>{ const l=(FACV.lines||[]).find(x=>x.sku_key===k); return l ? (skuCalii(l.barcode, l.producto, I.hub, l.nuevo && l.nuevo.sku)) : ''; });
   if(!pares.length){ FACV.recalcUlt=null; return base; }
   const key=r.read_id+'|'+pares.map(p=>p.sourceRow+':'+p.sku).join(','), st=FACV.recalc||(FACV.recalc={});
   if(!st[key]) facRecalcPedir(r, key, pares.filter(p=>p.sku));
@@ -7233,7 +7260,7 @@ function facElegirMandar(row, v){
     if(DEMO || IR_LOCAL || !FACV) return;
     const r=facLectura(); if(!r || !r.read_id) return;
     const l=(FACV.lines||[]).find(x=>x.sku_key===v), I=FACV.info, env=FACV.irElegir||(FACV.irElegir={}), k=r.read_id+'|'+row;
-    const sku=l ? (skuCalii(l.barcode, l.producto, I.hub) || (l.nuevo && l.nuevo.sku) || '') : '';
+    const sku=l ? (skuCalii(l.barcode, l.producto, I.hub, l.nuevo && l.nuevo.sku)) : '';
     const body=facElegirBody({ sessionId:I.session_id, readId:r.read_id, sourceRow:row, pick:v, sku, fila:(r.rows||[]).find(x=>x.sourceRow===row), enviado:env[k] });
     if(!body) return;
     env[k]=body.sku;
@@ -7935,7 +7962,7 @@ async function admCalBorrar(i){
 }
 async function admDescargar(i){
   const c=_admRecep[i].cerrada;
-  try{ downloadText(c.reporte.split('/').pop(), reporteCsvFijo(await sbFetch(c.reporte))); }catch(e){ toast('No se pudo descargar'); }
+  try{ const x=await reporteCsvSku(await sbFetch(c.reporte), { hub:_admRecep[i].hub, envio:c.envio }); downloadText(c.reporte.split('/').pop(), x.csv); skuAviso(x.sin); }catch(e){ toast('No se pudo descargar'); }
 }
 async function admReabrir(i){
   const r=_admRecep[i];
@@ -7953,20 +7980,47 @@ async function admReabrir(i){
    ⇥ the barcode scanned on the physical product. «Descargar CSV para Retool» takes every row with a SKU (Jose, 2026-11-26:
    no confirm / discard step; a warning asks to review the file before loading it). No SKU → «sin SKU», never exported. ── */
 let _admCod=[], _skuNom=null;
-function skuPorNombre(producto){
+/* SKU-PURE:BEGIN — SKU Calii of a product, from its name first (2026-12-22, Jose; The Cookie Stop at Condesa: 11 barcodes belong
+   to two products of the same city, so Retool registered gelatos instead of galletas). No globals: tests/sku.test.mjs. Names
+   come normalized (normName). A guess is never returned: '' = nobody knows. */
+const SKU_RELLENO=new Set('de del la las el los con sin y para por en al a o sabor tipo caja bolsa paquete pack pz pieza piezas calii'.split(' '));
+// «(4-pack)», «4 Pack», «(4pz)» = the same product: Masterview renames them after the OC was written
+const skuVar=n=>n.replace(/\b(\d+) ?(?:pack|pk|pzs?|pzas?|piezas?)\b/g,'$1pz');
+function skuParecido(a, b){
+  const W=n=>new Set(n.split(' ').filter(w=>w.length>1 && !/\d/.test(w) && !SKU_RELLENO.has(w))), x=W(a), y=W(b);
+  let k=0; for(const w of x) if(y.has(w)) k++;
+  return k>0 && k/Math.min(x.size, y.size)>=0.6;
+}
+function skuIndice(pares){ // [[normName, sku], …]
+  const nombre=new Map(), vari=new Map(), de=new Map();
+  for(const [n, sku] of pares){ if(!n || !sku) continue;
+    if(!nombre.has(n)) nombre.set(n, sku);
+    const v=skuVar(n); vari.set(v, vari.has(v) && vari.get(v)!==sku ? '' : sku);
+    if(!de.has(sku)) de.set(sku, []); de.get(sku).push(n); }
+  return { nombre, vari, de };
+}
+// exact name → same name with the pack written another way → comercial's new products (`nuevo`) → the barcode's product. The last
+// two were found by barcode, so they only count when the names agree (nuevo: or when Masterview doesn't have that SKU yet).
+function skuResolver(ix, { n, nuevo, entrada }){
+  if(!n) return '';
+  const s=ix.nombre.get(n) || ix.vari.get(skuVar(n)); if(s) return s;
+  if(nuevo){ const ns=ix.de.get(nuevo); if(!ns || ns.some(x=>skuParecido(n, x))) return nuevo; }
+  return entrada && entrada.sku && entrada.n && skuParecido(n, entrada.n) ? entrada.sku : '';
+}
+/* SKU-PURE:END */
+function skuIx(){
   if(!_skuNom || _skuNom.db!==S.imgDb){
-    const m=new Map(), add=e=>{ if(e && typeof e==='object' && e.sku && e.name){ const k=normName(e.name); if(!m.has(k)) m.set(k, e.sku); } };
+    const pares=Object.entries(S.skuByName||{}), add=e=>{ if(e && typeof e==='object' && e.sku && e.name) pares.push([normName(e.name), e.sku]); };
     for(const k in S.imgDb) add(S.imgDb[k]);
     for(const k in S.imgAlt||{}) (S.imgAlt[k]||[]).forEach(add);
-    _skuNom={ db:S.imgDb, m };
+    _skuNom={ db:S.imgDb, ix:skuIndice(pares) };
   }
-  const k=normName(producto||'');
-  return (S.skuByName||{})[k] || _skuNom.m.get(k) || '';
+  return _skuNom.ix;
 }
-function skuCalii(codigoSistema, producto, hub){
-  const city=(S.hubCities||{})[hub] || (S.hubCities||{})[CITY_SLUG[hub]], k=codeKey(codigoSistema||''), e=k?pickEntry(k, city):null;
-  if(e && typeof e==='object' && e.sku && !nameClash(producto, e.name)) return e.sku;
-  return skuPorNombre(producto);
+const ciudadDe=hub=>(S.hubCities||{})[hub] || (S.hubCities||{})[CITY_SLUG[hub]];
+function skuCalii(codigoSistema, producto, hub, nuevo){
+  const k=codeKey(codigoSistema||''), e=k?pickEntry(k, ciudadDe(hub)):null;
+  return skuResolver(skuIx(), { n:normName(producto||''), nuevo:nuevo||'', entrada:e && typeof e==='object' ? { sku:e.sku, n:normName(e.name||'') } : null });
 }
 async function admCodigos(el, m='admin'){
   const st=VST(m);
@@ -7985,7 +8039,7 @@ async function admCodigos(el, m='admin'){
   }
   _admCod=[...by.values()].sort((a,b)=>b.veces-a.veces || a.producto.localeCompare(b.producto));
   // Masterview first; a new product it doesn't know yet takes the SKU Calii from «Productos Nuevos Calii 2026»
-  _admCod.forEach(r=>{ r.sku=skuCalii(r.sistema, r.producto, r.hub) || r.skuNuevo || ''; r.nuevo=!!r.skuNuevo; });
+  _admCod.forEach(r=>{ r.sku=skuCalii(r.sistema, r.producto, r.hub, r.skuNuevo); r.nuevo=!!r.skuNuevo; });
   codRender(el, m);
 }
 // Códigos: two lists, both ending in a Retool CSV (column B = what changes)
