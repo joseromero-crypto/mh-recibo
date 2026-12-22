@@ -353,7 +353,12 @@ mark{background:var(--c-teal-light);color:inherit;padding:0 4px;border-radius:6p
 .cap-nota.fuerte{color:var(--c-ink);font-weight:700}
 .cap-row{display:flex;align-items:center;gap:12px;background:var(--c-surface);border-radius:18px;padding:12px 14px;margin-bottom:6px;cursor:pointer;min-height:56px}
 .cap-row.sel{box-shadow:inset 0 0 0 2px var(--c-ink)}
-.cap-row.off{opacity:.6;cursor:default}
+.cap-row.off{cursor:default}
+.cap-card.cap-rp,.cap-row.cap-rp{box-shadow:inset 0 0 0 2px var(--c-ink);overflow:hidden}
+.cap-rp-band{background:var(--c-ink);color:var(--c-white);font-size:13px;font-weight:600;line-height:1.35;padding:10px 14px}
+.cap-rp-band b{display:block;font-size:16px;font-weight:800}
+.cap-card .cap-rp-band{margin:-14px -14px 12px}
+.cap-row.cap-rp{display:block;padding:0}.cap-row.cap-rp>div:last-child{padding:12px 14px}
 .cap-pie{position:sticky;bottom:0;background:var(--c-white);padding:10px 0 6px;margin-top:10px;border-top:1.5px solid var(--c-line)}
 #cap-tabs{display:flex}
 #cap-tabs .choice{flex:auto;padding:0 6px;font-size:13px;text-align:center;white-space:nowrap}
@@ -5248,7 +5253,7 @@ function hubGateOk(){
 }
 function openCaptura(slug){
   INI.hub=slug; // the closed view reads the hub's city from here; goInicio clears it
-  CAP={ hub:slug, list:undefined, err:false, busy:false, f:{ q:'', rango:'todo', del:'', al:'', estado:'' }, max:60, m:null };
+  CAP={ hub:slug, list:undefined, err:false, busy:false, f:Object.assign({ q:'', estado:'' }, capRangoDe('hoy')), max:60, m:null };
   document.getElementById('cap-title').textContent=`${hubName(slug)} · Captura`;
   showScreen('screen-captura'); capRender(); capLoad();
 }
@@ -5257,6 +5262,7 @@ function capVolver(){ if(!CAP){ goInicio(); return; } showScreen('screen-captura
 const CAP_COLS='id,session_id,hub,area,fecha,receptor,tipo,ts,proveedor:detalle->>proveedor,num_oc:detalle->num_oc,lineas:detalle->lineas,diferencias:detalle->diferencias,receptores:detalle->receptores,reporte:detalle->>reporte,reposicion:detalle->reposicion,accion:detalle->>accion,ok:detalle->ok,cierre:detalle->cierre';
 async function capLoad(){
   const C=CAP; if(!C) return;
+  if(C.f.rango){ const n=capRangoDe(C.f.rango); if(n.del!==C.f.del || n.al!==C.f.al){ Object.assign(C.f, n); if(document.getElementById('cap-rango')) capRangoRender(); } } // left open past midnight: «Hoy» moves
   try{
     const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(C.hub)}&area=like.pd-*&tipo=in.(cerrar,admin,captura)&select=${CAP_COLS}`);
     if(C!==CAP) return;
@@ -5291,14 +5297,16 @@ function capRender(){
 }
 function capRangoRender(){
   const f=CAP.f, hoy=todayStr();
-  document.getElementById('cap-rango').innerHTML=`<div class="hub-btns" style="margin:10px 0 0">${[['todo','Todo'],['hoy','Hoy'],['ayer','Ayer'],['semana','Última semana']].map(([k,n])=>`<button class="${f.rango===k?'sel':''}" onclick="capRango('${k}')">${n}</button>`).join('')}</div>
+  document.getElementById('cap-rango').innerHTML=`<div class="hub-btns" style="margin:10px 0 0">${[['hoy','Hoy'],['ayer','Ayer'],['semana','Última semana'],['todo','Todo']].map(([k,n])=>`<button class="${f.rango===k?'sel':''}" onclick="capRango('${k}')">${n}</button>`).join('')}</div>
     <div class="adm-field pv-fechas"><span>Del</span><input type="date" value="${f.del}" max="${hoy}" onchange="capFecha('del',this.value)" aria-label="Desde"><span>al</span><input type="date" value="${f.al}" max="${hoy}" onchange="capFecha('al',this.value)" aria-label="Hasta"></div>`;
 }
 function capQ(v){ CAP.f.q=v; CAP.max=60; capLista(); }
+function capRangoDe(k){
+  const t=todayStr(), a=ymdAdd(t,-1), [del,al]={ todo:['',''], hoy:[t,t], ayer:[a,a], semana:[ymdAdd(t,-6),t] }[k];
+  return { rango:k, del, al };
+}
 function capRango(k){
-  const t=todayStr(), a=ymdAdd(t,-1);
-  const [d,h]={ todo:['',''], hoy:[t,t], ayer:[a,a], semana:[ymdAdd(t,-6),t] }[k];
-  Object.assign(CAP.f, { rango:k, del:d, al:h }); CAP.max=60; capRangoRender(); capLista();
+  Object.assign(CAP.f, capRangoDe(k)); CAP.max=60; capRangoRender(); capLista();
 }
 function capFecha(k, v){
   const f=CAP.f; f[k]=/^\d{4}-\d{2}-\d{2}$/.test(v)?v:'';
@@ -5318,20 +5326,21 @@ function capLista(){
   const rows=base.filter(de[f.estado]), ver=rows.slice(0, CAP.max);
   let h=CAP.err?'<div class="note" style="margin-top:12px">Sin conexión: la lista puede no estar al día.</div>':'', dia=null;
   for(const r of ver){
-    if(r.dia!==dia){ dia=r.dia; const n=rows.filter(x=>x.dia===dia).length; h+=`<div class="section-title">${capDia(dia)} · ${n} ${n===1?'orden':'órdenes'}</div>`; }
+    if(r.dia!==dia){ dia=r.dia; const d=rows.filter(x=>x.dia===dia), n=d.length, rp=d.filter(x=>x.reposicion).length; h+=`<div class="section-title">${capDia(dia)} · ${n} ${n===1?'orden':'órdenes'}${rp?` (${rp} ${rp===1?'reposición':'reposiciones'})`:''}</div>`; }
     h+=capCardHtml(r);
   }
   if(rows.length>ver.length) h+=`<button class="btn btn-secondary btn-block" onclick="CAP.max+=60;capLista()">Ver más (${rows.length-ver.length})</button>`;
-  if(!rows.length) h+=`<div class="empty-hint">${!CAP.list.length?'Este hub no tiene órdenes de proveedor cerradas.':f.estado&&!CAP.list.some(r=>r.estado==='cap'||r.cambio==='cap')?'Las órdenes por capturar se empiezan a contar cuando marques la primera como capturada.':f.estado==='pend'&&base.length?'Todo está capturado.':'Ninguna orden coincide con el filtro.'}</div>`;
+  if(!rows.length) h+=`<div class="empty-hint">${!CAP.list.length?'Este hub no tiene órdenes de proveedor cerradas.':f.estado&&!CAP.list.some(r=>r.estado==='cap'||r.cambio==='cap')?'Las órdenes por capturar se empiezan a contar cuando marques la primera como capturada.':f.estado==='pend'&&base.length?'Todo está capturado.':words.length?'Ninguna orden coincide con la búsqueda en estas fechas.':f.rango==='hoy'?'Hoy no se ha cerrado ninguna orden.':'Ninguna orden coincide con el filtro.'}</div>`
+    +(CAP.list.length&&f.rango!=='todo'&&!base.length?`<button class="btn btn-secondary btn-block" onclick="capRango('todo')">Buscar en todas las fechas</button>`:'');
   el.innerHTML=h;
 }
+const CAP_RP='<div class="cap-rp-band"><b>Reposición</b>Se captura a mano en el sistema: no subas su CSV.</div>';
 function capCardHtml(r){
   const oc=capOc(r), s=`'${escapeHtml(r.session_id)}'`, dis=CAP.busy?'disabled':'';
   const nota=r.cambio==='cap'?'Se corrigió después de capturarla: revisa el sistema y vuelve a marcarla.':r.cambio==='desc'?'Se corrigió después de descargarla: baja el CSV otra vez.':'';
-  return `<div class="cap-card ${r.estado==='cap'?'cap-fin':''}"><div class="cap-top"><div class="res-name">${escapeHtml(capProv(r))}</div>${capTag(r)}</div>
+  return `<div class="cap-card ${r.estado==='cap'?'cap-fin':''} ${r.reposicion?'cap-rp':''}">${r.reposicion?CAP_RP:''}<div class="cap-top"><div class="res-name">${escapeHtml(capProv(r))}</div>${capTag(r)}</div>
     <div class="res-sub">${oc?'OC '+escapeHtml(oc)+' · ':''}cerrada ${localHM(new Date(r.cerrada))}${r.fecha!==r.dia?` · recibida el ${fechaLarga(r.fecha)}`:''} · ${escapeHtml((r.receptores||[r.receptor]).filter(Boolean).join(', '))}</div>
-    <div class="res-sub">${r.lineas||0} productos · ${r.diferencias?`<b>${r.diferencias} con diferencia</b>`:'sin diferencias'}${r.reposicion?' · <b>reposición</b>':''}</div>
-    ${r.reposicion?'<div class="cap-nota fuerte">Las reposiciones se capturan a mano en el sistema: no subas su CSV.</div>':''}
+    <div class="res-sub">${r.lineas||0} productos · ${r.diferencias?`<b>${r.diferencias} con diferencia</b>`:'sin diferencias'}</div>
     ${nota?`<div class="cap-nota fuerte">${nota}</div>`:''}
     ${r.estado==='cap'?`<div class="cap-nota">Marcada ${capCuando(r.capTs)} · <a href="#" onclick="event.preventDefault();capCapturada(${s},false)">Quitar</a></div>`:r.estado==='desc'?`<div class="cap-nota">Descargado ${capCuando(r.descTs)}. Falta confirmar que ya está en el sistema.</div>`:''}
     <div class="cap-btns"><button class="btn btn-secondary" ${dis} onclick="capVer(${s})">Ver</button><button class="btn btn-secondary" ${dis} onclick="capDescargar(${s})">${CAP_ICO.desc}Descargar CSV</button>
@@ -5397,9 +5406,10 @@ function capMultiRender(){
     <input type="date" class="text-input" value="${M.dia}" max="${hoy}" onchange="capMultiDia(this.value)" aria-label="Día">
     <div class="section-title">${capDia(M.dia)} · ${rs.length} ${rs.length===1?'orden cerrada':'órdenes cerradas'}</div>
     ${rs.map(r=>{ const j=capJunta(r), on=j&&M.sel.has(r.session_id), oc=capOc(r);
-      return `<label class="cap-row ${on?'sel':''} ${j?'':'off'}"><input type="checkbox" class="chk" ${on?'checked':''} ${j&&!CAP.busy?'':'disabled'} onchange="capMultiTick('${escapeHtml(r.session_id)}')"><div style="flex:1;min-width:0">
+      if(!j) return `<div class="cap-row off cap-rp">${CAP_RP}<div><div class="res-name">${escapeHtml(capProv(r))}</div><div class="res-sub">${oc?'OC '+escapeHtml(oc)+' · ':''}cerrada ${localHM(new Date(r.cerrada))} · ${r.lineas||0} productos</div>${capTag(r)?`<div style="margin-top:6px">${capTag(r)}</div>`:''}</div></div>`;
+      return `<label class="cap-row ${on?'sel':''}"><input type="checkbox" class="chk" ${on?'checked':''} ${CAP.busy?'disabled':''} onchange="capMultiTick('${escapeHtml(r.session_id)}')"><div style="flex:1;min-width:0">
         <div class="res-name">${escapeHtml(capProv(r))}</div><div class="res-sub">${oc?'OC '+escapeHtml(oc)+' · ':''}cerrada ${localHM(new Date(r.cerrada))} · ${r.lineas||0} productos</div>
-        ${j?'':'<div class="cap-nota fuerte">Reposición: se captura a mano en el sistema.</div>'}${r.cambio==='cap'?'<div class="cap-nota fuerte">Se corrigió después de capturarla.</div>':''}
+        ${r.cambio==='cap'?'<div class="cap-nota fuerte">Se corrigió después de capturarla.</div>':''}
         ${capTag(r)?`<div style="margin-top:6px">${capTag(r)}</div>`:''}</div></label>`; }).join('') || '<div class="empty-hint">No se cerraron órdenes ese día.</div>'}
     ${juntas.length>1?`<button class="link-btn" onclick="capMultiTodas(${n<juntas.length})">${n<juntas.length?'Seleccionar todas':'Quitar todas'}</button>`:''}
     ${rs.length?`<div class="cap-pie">
@@ -8827,7 +8837,7 @@ function demoGenerar(){
       });
       DEMO.st.capPlantado=true; DEMO_SAVE();
     }
-    capEspera.push('Inicio → Captura → MH Avícola → escribe «mh avicola»: 4 órdenes hoy y 2 ayer, ninguna por capturar todavía',
+    capEspera.push('Inicio → Captura → MH Avícola → escribe «mh avicola»: abre en Hoy con 4 órdenes (1 reposición, con franja negra); Ayer tiene 2, ninguna por capturar todavía',
       'Marca una de hoy como capturada → las demás de hoy pasan a «Por capturar»; las de ayer no. «Quitar» lo regresa',
       '«Descargar CSV» en una → «CSV descargado»; «Marcar como capturada» → «Capturada» (Quitar la regresa)',
       '«Descargar múltiples órdenes» → Hoy → «Seleccionar todas»: 3 (ya con una capturada, las pendientes salen marcadas); la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',

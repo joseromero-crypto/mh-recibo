@@ -532,7 +532,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Inicio → **Captura** (above Acomodo) → hub (every hub, CH Guadalupe included) → its name is typed to enter (`hubGate`, copied from
   Sorting Hub, asked on every entry) → `screen-captura`: closed supplier orders only, grouped by the day they were **closed**
   (Monterrey date of the first `cerrar`; a correction keeps it, «recibida el …» when the session's fecha differs). State `CAP`, memory only.
-  Filters add up: supplier/OC search + Todo / Hoy / Ayer / Última semana / Del–al + Todas / Por capturar / Capturadas. One light
+  Filters add up: supplier/OC search + Hoy (default) / Ayer / Última semana / Todo / Del–al + Todas / Por capturar / Capturadas. One light
   query with projected columns (`CAP_COLS`, no `lineas_todas`), whole history; `demoPgSelect` understands `alias:detalle->campo`.
 - **Tracking is only our own data.** «Resumen» (rec_pd_entradas) is a sheet comercial fills by hand and is going away: never use
   it for this. Events `rec_events` tipo **`captura`** on the order's session: `{accion:'descarga', cierre, desde, lote?, ordenes?}` on every
@@ -543,7 +543,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   its first order is marked capturada; then every order closed that order's day or later is (`sigue`). Older ones: no tag, not counted.
 - «Descargar múltiples órdenes» (sheet, one day; pending never-downloaded orders start ticked, so none before the first capturada): `reporteCsvFijo` of each joined under one header,
   all or nothing. Same columns as the single file: tech's Retool upload depends on them. Then «Marcar las n como capturadas».
-- Reposiciones are listed with a note (captured by hand) and can't go in the combined CSV. Pending: what Retool does with a second
+- Reposiciones carry an ink band «Reposición · se captura a mano» (`CAP_RP`, list and combined window) and can't go in the combined CSV. Pending: what Retool does with a second
   file of the same OC (the original has those lines at 0, so they may count as duplicates).
 - «Ver» = `openRecepcion(info, 'captura')`, back → `capVolver` (filters kept). Reports are read with `?v=` to skip the CDN's old copy.
 - Modo prueba: MH Avícola, 3 orders + a reposición today, 2 yesterday; panel tab «Comercial» → Captura.
