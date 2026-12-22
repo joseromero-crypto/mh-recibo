@@ -5460,7 +5460,7 @@ function capMultiCapturadas(){
    report and Actividad pick it up as-is — sh_eventos (confirmado | sugerido, origen 'recibo') and, for a suggestion,
    sh_posiciones (same row shape Sorting Hub writes). Insert only, through their unique keys; test-hub never feeds.
    ════════════════════════════════════════════════════════════════════════════════════ */
-const ACOMODO_HUBS=['mh-contry'];        // pilot (Jose, 2026-12-01); supplier receptions only
+const ACOMODO_HUBS=['mh-contry','mh-cumbres']; // pilot Contry (Jose, 2026-12-01), Cumbres since 2026-12-22; supplier receptions only
 const ACO_HORAS=24;                      // answers can be given or changed until 24 h after the close
 const SH_HUBS=new Set(['mh-contry','mh-cumbres','mh-guadalupe','mh-san-nicolas','mh-avicola','mh-zapopan','mh-condesa','ch-guadalupe']); // sh_* check constraint
 function acoHubOk(slug){ return ACOMODO_HUBS.includes(slug) || (IS_LOCAL && slug==='test-hub') || !!DEMO; }

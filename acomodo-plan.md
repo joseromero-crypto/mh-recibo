@@ -4,7 +4,7 @@ After a reception, the hub puts away what arrived. **Acomodo** is a step in MH R
 product received, and either confirm it went to the position the sorting says, or say where it actually went. Every
 answer reaches the coordinator, who fixes the sorting in Retool.
 
-Status: **phase 1 built 2026-12-02** (shell + list + tap flow + Sorting Hub feed, behind `ACOMODO_HUBS=['mh-contry']`);
+Status: **phase 1 built 2026-12-02** (shell + list + tap flow + Sorting Hub feed, behind `ACOMODO_HUBS`: MH Contry, plus MH Cumbres since 2026-12-22);
 not yet tried at the hub. Phase 4 (position labels) next. Implementation notes in CLAUDE.md «Acomodo».
 
 ---
@@ -59,7 +59,7 @@ Either way MH Recibo also writes its own `rec_events` row (`acomodo`), so the re
 
 ### 3.1 Where it starts
 - Pilot: **MH Contry, proveedor directo only** (decided 2026-12-01: supplier receptions live there, sorting file
-  published). Switch: `ACOMODO_HUBS = ['mh-contry']`, `ACOMODO_PD_ONLY = true`.
+  published). Switch: `ACOMODO_HUBS` (MH Cumbres added 2026-12-22), `ACOMODO_PD_ONLY = true`.
 - Starts **after the close** only (decided 2026-12-01). Not automatic and never blocking the close (like the invoice: closing never waits).
 - After `pdCerrar`, the closed view shows a card **«Acomodar lo recibido · 0 de 24»** above the product list. Inicio step 4
   (closed supplier receptions) shows the same count next to each reception of the day, so the acomodo can be picked up

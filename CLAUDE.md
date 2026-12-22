@@ -494,7 +494,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 
 ## Acomodo (acomodo-plan.md — phase 1 built 2026-12-02)
 - After a supplier reception is closed, the receptor puts away what arrived: one piece of each product scanned, then «Lo puse
-  aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). Pilot `ACOMODO_HUBS=['mh-contry']`,
+  aquí» or «Lo puse en otro lugar» / «¿Dónde lo pusiste?» (Pasillo / Estante / Nivel). `ACOMODO_HUBS=['mh-contry','mh-cumbres']` (Contry pilot; Cumbres added 2026-12-22, Jose),
   supplier receptions only (`acoActivo`; also test-hub on localhost and any hub in Modo prueba). Never blocks the close.
 - Entry: box «Acomodar lo recibido · n de m» in the closed PD view under the invoice box (`#aco-box`, `acoBoxHtml`/`acoBoxLoad`,
   state `ACOB`; button hidden for Admin, Comercial and after `ACO_HORAS`=24 h from the close, `acoVigente`, skipped in Modo prueba)
