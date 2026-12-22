@@ -661,22 +661,26 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   `fixtures/fotos_problemas.json`, else unavailable; Modo prueba: `demoFotos`.
 
 ## Admin → Calendario contra el Registro de inventario (2026-12-22, Jose)
-- **Admin only; Comercial stays on «Resumen».** inventario-conf's daily task (07:30, day before, 7 MHs, not CH Guadalupe) leaves
+- **Admin only; Comercial stays on «Resumen».** inventario-conf's daily task (07:30, day before, 7 MHs; Jose is adding CH Guadalupe) leaves
   each hub's Retool export in the private bucket `ic-registros` + a row in `ic_daily_files`. Edge Function `rec-registro`
   (`supabase/functions/rec-registro`, read-only on both, no input) copies product, barcode, sku, Recepción, time of the rows
   with an entrada to `rec_registro` (`sql/registro.sql`, one row per hub and day, anon SELECT only). The app calls it once per
-  tab from Admin → Calendario (`regSync`) and repaints if something was copied. Jose runs the SQL, then the function is deployed.
+  tab from Admin → Calendario (`regSync`) and repaints if something was copied. Table and function live since 2026-12-22 (deployed from Claude, `verify_jwt` on).
 - The export has **no OC and no receptor** («Registrado por» = who confirmed inventory; «Compra» comes empty): `regRevisar`
-  (`/* REGISTRO-PURE */`, `node tests/registro.test.mjs`) matches by products and amounts on the best day from fecha to close +
-  `REG_DIAS`=3, all receptions of the hub together (two can share a product's day total; one entrada never covers two). One
-  upload = rows a few ms apart (`REG_RAFAGA_MS`). Real files 8–22 Dec: 179 verde, 22 rojo, 2 sin entrada, 16 waiting.
+  (`/* REGISTRO-PURE */`, `node tests/registro.test.mjs`) matches by products and amounts, all receptions of the hub together (two can share a product's day
+  total; one entrada never covers two). **The file of its own day first: not in it = not
+  uploaded; then it stays pending and every later file is searched** (`REG_TARDE`=30 days, Jose) among what that day's own
+  receptions didn't take: whole order (≥ half of its lines equal) or the exact missing pieces of a line. Found → verde
+  «subida tarde, el …». One upload = rows a few ms apart (`REG_RAFAGA_MS`). First real run, CH
+  Guadalupe 22 Dec: 11 of 12 orders equal, the reposición not uploaded.
+- Mix-ups are looked for in the whole file: same barcode on another product, or a similar name nobody received with the same amount.
 - **Barcode alone is not enough:** ~10 per hub are on two products. The Cookie Stop at Condesa (22 Dec): cookies
   7672036003xx = Calii's gelatos; Retool put the entrada on the gelatos. Exact name first; a repeated code never counts as an
   entrada, it becomes the `nota` «Mismo código que «Gelato…»». `doble` = everything at 2× («capturada dos veces»; Danone, Contry, 9 Dec).
 - estados: verde / rojo / amarillo («Sin entrada en el sistema») / `espera` (that day's file isn't in: bar without color). Works without
-  OC number and for reposiciones. No table, hub without files, or before `REG_DESDE` (7 Dec) → «Resumen» as before.
+  OC number and for reposiciones. No table, hub without files, or before `REG_DESDE` (22 Dec; nothing older is checked or listed in Admin) → «Resumen» as before.
 - Marcar en verde from Admin: event `entrada` with `fuente:'registro'` (also on «sin entrada»), ignored by Comercial;
-  Comercial's greens do count in Admin. The file is read once: a fix made in Retool a later day needs the manual green.
+  Comercial's greens do count in Admin. The file is read once: a fix made in Retool on a past date (not a new entrada) needs the manual green.
 - Modo prueba: «Panadería Prueba» (Contry) = the same-barcode case, `DEMO.st.tables.rec_registro`.
 
 ## Modo prueba (2026-11-18)

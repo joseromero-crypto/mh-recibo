@@ -8,6 +8,7 @@ import { recepciones } from './parse.js';
 
 const LOTE = 8; // files per call (CPU limit of a function)
 const DIAS = 45;
+const DESDE = '2026-12-21'; // the day before REG_DESDE of index.html: nothing older is used
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
@@ -19,7 +20,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-  const desde = new Date(Date.now() - DIAS * 86_400_000).toISOString().slice(0, 10);
+  const hace = new Date(Date.now() - DIAS * 86_400_000).toISOString().slice(0, 10), desde = hace > DESDE ? hace : DESDE;
   const [a, b] = await Promise.all([
     db.from('ic_daily_files').select('hub_slug, local_date, loaded_at, file_path').gte('local_date', desde).order('local_date', { ascending: false }),
     db.from('rec_registro').select('hub, fecha, cargado').gte('fecha', desde),
