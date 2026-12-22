@@ -660,6 +660,25 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   (`node tests/fotos.test.mjs`). Any error or wrong shape → «Todavía no disponible». Localhost: gitignored
   `fixtures/fotos_problemas.json`, else unavailable; Modo prueba: `demoFotos`.
 
+## Admin → Calendario contra el Registro de inventario (2026-12-22, Jose)
+- **Admin only; Comercial stays on «Resumen».** inventario-conf's daily task (07:30, day before, 7 MHs, not CH Guadalupe) leaves
+  each hub's Retool export in the private bucket `ic-registros` + a row in `ic_daily_files`. Edge Function `rec-registro`
+  (`supabase/functions/rec-registro`, read-only on both, no input) copies product, barcode, sku, Recepción, time of the rows
+  with an entrada to `rec_registro` (`sql/registro.sql`, one row per hub and day, anon SELECT only). The app calls it once per
+  tab from Admin → Calendario (`regSync`) and repaints if something was copied. Jose runs the SQL, then the function is deployed.
+- The export has **no OC and no receptor** («Registrado por» = who confirmed inventory; «Compra» comes empty): `regRevisar`
+  (`/* REGISTRO-PURE */`, `node tests/registro.test.mjs`) matches by products and amounts on the best day from fecha to close +
+  `REG_DIAS`=3, all receptions of the hub together (two can share a product's day total; one entrada never covers two). One
+  upload = rows a few ms apart (`REG_RAFAGA_MS`). Real files 8–22 Dec: 179 verde, 22 rojo, 2 sin entrada, 16 waiting.
+- **Barcode alone is not enough:** ~10 per hub are on two products. The Cookie Stop at Condesa (22 Dec): cookies
+  7672036003xx = Calii's gelatos; Retool put the entrada on the gelatos. Exact name first; a repeated code never counts as an
+  entrada, it becomes the `nota` «Mismo código que «Gelato…»». `doble` = everything at 2× («capturada dos veces»; Danone, Contry, 9 Dec).
+- estados: verde / rojo / amarillo («Sin entrada en el sistema») / `espera` (that day's file isn't in: bar without color). Works without
+  OC number and for reposiciones. No table, hub without files, or before `REG_DESDE` (7 Dec) → «Resumen» as before.
+- Marcar en verde from Admin: event `entrada` with `fuente:'registro'` (also on «sin entrada»), ignored by Comercial;
+  Comercial's greens do count in Admin. The file is read once: a fix made in Retool a later day needs the manual green.
+- Modo prueba: «Panadería Prueba» (Contry) = the same-barcode case, `DEMO.st.tables.rec_registro`.
+
 ## Modo prueba (2026-11-18)
 - `?demo={semilla}` runs the whole app unchanged on fake data; Admin → **Modo prueba** opens it in a new tab (no PIN
   inside a test tab). Nothing reaches production: `demoFetch` (top of the script) replaces `window.fetch` and answers
