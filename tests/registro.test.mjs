@@ -29,12 +29,13 @@ test('equal → verde; renamed product found by its barcode', () => {
   const r = uno(S('a', [L('7501', 'Leche entera', 5), L('7502', 'Refresco lata cola 12pz', 2)]), { '2026-12-10': [F('Leche entera', '7501', 5), F('Refresco cola (12-pack)', '07502', 2)] });
   assert.equal(r.estado, 'verde'); assert.equal(r.dia, '2026-12-10');
 });
-test('no file yet → espera; file loaded without it → amarillo; entered another day → still not uploaded', () => {
+test('no file yet → espera; file loaded without it → amarillo; entered another day → verde, late', () => {
   const s = S('a', [L('7501', 'Leche', 5)]);
   assert.equal(uno(s, {}).estado, 'espera');
   assert.equal(uno(s, { '2026-12-10': [F('Pan', '9', 5)] }).estado, 'amarillo');
   assert.equal(uno(s, { '2026-12-11': [F('Pan', '9', 5)] }).estado, 'espera');
-  assert.equal(uno(s, { '2026-12-10': [], '2026-12-11': [F('Leche', '7501', 5)] }).estado, 'amarillo');
+  const r = uno(s, { '2026-12-10': [], '2026-12-14': [F('Leche', '7501', 5)] });
+  assert.equal(r.estado, 'verde'); assert.equal(r.dia, '2026-12-14');
 });
 test('Cookie Stop: same barcode on another product is not an entrada, and says where it went', () => {
   const s = S('a', [L('767320', 'Galleta artesanal zarzamora Calii 90g', 32), L('767351', 'Galleta artesanal brownie Calii 90g', 32)]);
@@ -61,6 +62,20 @@ test('same upload: a product never received, and one probably entered under a si
   const r = uno(s, { '2026-12-10': [F('Leche', '1', 5, '12:00:00.000'), F('Queso', '2', 3, '12:00:00.020'), F('Yoghurt fresa Yoplait 1kg', '8', 4, '12:00:00.040'), F('Chicle', '9', 6, '12:00:00.060'), F('Jabón', '10', 6, '17:00:00.000')] });
   assert.deepEqual(r.difs.map(d => d.producto), ['Yoghurt fresa Yoplait 220g', 'Chicle']);
   assert.match(r.difs[0].nota, /1kg/);
+});
+test('pending from before: today\'s own reception takes its entrada first', () => {
+  const v = S('viejo', [L('1', 'Leche', 5), L('2', 'Pan', 3)]), h = S('hoy', [L('1', 'Leche', 5), L('2', 'Pan', 4)], { fecha: '2026-12-12', cierre: '2026-12-12' });
+  const r = regRevisar([v, h], { '2026-12-10': [], '2026-12-12': [F('Leche', '1', 5), F('Pan', '2', 4)] });
+  assert.equal(r.get('hoy').estado, 'verde'); assert.equal(r.get('viejo').estado, 'amarillo');
+  const j = regRevisar([v, h], { '2026-12-10': [], '2026-12-12': [F('Leche', '1', 10), F('Pan', '2', 7)] }); // both uploaded together
+  assert.equal(j.get('hoy').estado, 'verde'); assert.equal(j.get('viejo').estado, 'verde'); assert.equal(j.get('viejo').dia, '2026-12-12');
+});
+test('Saboregio: one line entered the next day; a short line completed later; still missing one stays red', () => {
+  const s = S('a', [L('1', 'Deshebrada de pollo', 40), L('2', 'Deshebrada de res', 16), L('3', 'Papas', 24)]);
+  const d10 = [F('Deshebrada de res', '2', 10), F('Papas', '3', 24)];
+  assert.equal(uno(s, { '2026-12-10': d10 }).difs.length, 2);
+  assert.equal(uno(s, { '2026-12-10': d10, '2026-12-11': [F('Deshebrada de pollo', '1', 40)] }).difs.length, 1);
+  assert.equal(uno(s, { '2026-12-10': d10, '2026-12-11': [F('Deshebrada de pollo', '1', 40), F('Deshebrada de res', '2', 6)] }).estado, 'verde');
 });
 test('mix-up anywhere in the file: similar product, same amount, nobody received it', () => {
   const s = S('a', [L('1', 'Milanesa de pollo orgánica Tru 500g', 12)]);

@@ -665,11 +665,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   each hub's Retool export in the private bucket `ic-registros` + a row in `ic_daily_files`. Edge Function `rec-registro`
   (`supabase/functions/rec-registro`, read-only on both, no input) copies product, barcode, sku, Recepción, time of the rows
   with an entrada to `rec_registro` (`sql/registro.sql`, one row per hub and day, anon SELECT only). The app calls it once per
-  tab from Admin → Calendario (`regSync`) and repaints if something was copied. Jose runs the SQL, then the function is deployed.
+  tab from Admin → Calendario (`regSync`) and repaints if something was copied. Table and function live since 2026-12-22 (deployed from Claude, `verify_jwt` on).
 - The export has **no OC and no receptor** («Registrado por» = who confirmed inventory; «Compra» comes empty): `regRevisar`
   (`/* REGISTRO-PURE */`, `node tests/registro.test.mjs`) matches by products and amounts, all receptions of the hub together (two can share a product's day
-  total; one entrada never covers two). **Only the file of the reception's own day (Jose): not in it = not uploaded**; entered a
-  later day still shows «sin entrada» until marked green. One upload = rows a few ms apart (`REG_RAFAGA_MS`). First real run, CH
+  total; one entrada never covers two). **The file of its own day first: not in it = not
+  uploaded; then it stays pending and every later file is searched** (`REG_TARDE`=30 days, Jose) among what that day's own
+  receptions didn't take: whole order (≥ half of its lines equal) or the exact missing pieces of a line. Found → verde
+  «subida tarde, el …». One upload = rows a few ms apart (`REG_RAFAGA_MS`). First real run, CH
   Guadalupe 22 Dec: 11 of 12 orders equal, the reposición not uploaded.
 - Mix-ups are looked for in the whole file: same barcode on another product, or a similar name nobody received with the same amount.
 - **Barcode alone is not enough:** ~10 per hub are on two products. The Cookie Stop at Condesa (22 Dec): cookies
@@ -678,7 +680,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - estados: verde / rojo / amarillo («Sin entrada en el sistema») / `espera` (that day's file isn't in: bar without color). Works without
   OC number and for reposiciones. No table, hub without files, or before `REG_DESDE` (22 Dec; nothing older is checked or listed in Admin) → «Resumen» as before.
 - Marcar en verde from Admin: event `entrada` with `fuente:'registro'` (also on «sin entrada»), ignored by Comercial;
-  Comercial's greens do count in Admin. The file is read once: a fix made in Retool a later day needs the manual green.
+  Comercial's greens do count in Admin. The file is read once: a fix made in Retool on a past date (not a new entrada) needs the manual green.
 - Modo prueba: «Panadería Prueba» (Contry) = the same-barcode case, `DEMO.st.tables.rec_registro`.
 
 ## Modo prueba (2026-11-18)

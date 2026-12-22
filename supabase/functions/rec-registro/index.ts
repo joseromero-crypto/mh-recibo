@@ -8,7 +8,7 @@ import { recepciones } from './parse.js';
 
 const LOTE = 8; // files per call (CPU limit of a function)
 const DIAS = 45;
-const DESDE = '2026-12-22'; // REG_DESDE of index.html: nothing older is used
+const DESDE = '2026-12-21'; // the day before REG_DESDE of index.html: nothing older is used
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',

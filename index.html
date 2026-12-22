@@ -7470,9 +7470,10 @@ function entComparar(rec, data){
 /* REGISTRO-PURE:BEGIN — closed supplier receptions vs what the hub entered in Retool, from the daily «Registro de inventario»
    (Jose, 2026-12-22; Admin only, Comercial keeps «Resumen»). No globals but entCodigo/entNombre/entR2 (ENTRADAS-PURE):
    tests/registro.test.mjs evals both blocks. The file has no OC and no receptor: only product, day total and the time of the
-   last entrada. So a reception is matched by its products and amounts, in the file of its own day (fecha … close; not in it = not
-   uploaded, Jose); one upload is a burst of rows a few ms apart. Two receptions of one product on one day share its total. */
-const REG_RAFAGA_MS=2000;
+   last entrada. So a reception is matched by its products and amounts, in the file of its own day (fecha … close). Not in it = not
+   uploaded; then it stays pending and every later file is searched for it, up to REG_TARDE days (Jose, 2026-12-22), among
+   what that day's own receptions didn't take; one upload is a burst of rows a few ms apart. Two receptions of one product on one day share its total. */
+const REG_TARDE=30, REG_RAFAGA_MS=2000;
 const regMas=(d, n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const regMs=t=>{ const [h,m,s]=String(t||'').split(':'); return ((+h||0)*3600+(+m||0)*60+(+s||0))*1000; };
 const regTol=(kgpz, q)=>(kgpz==='Kg' ? Math.max(0.05*q, 0.10) : 0)+1e-9;
@@ -7498,23 +7499,26 @@ function regRevisar(sesiones, dias){
     if(!Array.isArray(c.lineas_todas)){ out.set(c.session_id, { estado:'sin_detalle', difs:[] }); continue; }
     const ls=c.lineas_todas.filter(l=>!l.no_solicitado).map(l=>{ const sk=String(l.sku_key||''); return { producto:l.producto, bc:/^name:/.test(sk)?'':sk, k:/^name:/.test(sk)?'':entCodigo(sk), n:entNombre(l.producto), kgpz:l.kgpz||'Pz', rec:Number(l.recibido)||0 }; });
     const con=ls.filter(l=>l.rec>0); if(!con.length) continue;
-    const ds=[]; for(let d=c.fecha; d<=c.cierre; d=regMas(d,1)) if(D[d]) ds.push(d);
-    S.push({ sid:c.session_id, cierre:c.cierre, ls, con, ds, dia:null });
+    const ds=[], tarde=[]; for(let d=c.fecha; d<=regMas(c.cierre, REG_TARDE); d=regMas(d,1)) if(D[d]) (d<=c.cierre?ds:tarde).push(d);
+    S.push({ sid:c.session_id, cierre:c.cierre, ls, con, ds, tarde, dia:null });
   }
   const pide=(s, r)=>s.con.reduce((a, l)=>l.n===r.n || (l.k && l.k===r.k && !r.rep) ? a+l.rec : a, 0);
   const igual=(s, d, l)=>{ // this line is entered on day d: alone, or added to another open reception of the same product
     const r=fila(d, l); if(!r) return null;
     const q=libre(r, s.sid);
     if(Math.abs(q-l.rec)<=regTol(l.kgpz, l.rec)) return r;
-    const otros=S.reduce((a, o)=>o!==s && !r.de.has(o.sid) && o.ds.includes(d) ? a+pide(o, r) : a, 0);
-    return otros>0 && Math.abs(q-l.rec-otros)<=regTol(l.kgpz, q) ? r : null;
+    const libres=S.filter(o=>o!==s && !r.de.has(o.sid)), otros=libres.reduce((a, o)=>o.ds.includes(d) ? a+pide(o, r) : a, 0);
+    const suma=x=>x>0 && Math.abs(q-l.rec-x)<=regTol(l.kgpz, q);
+    // the day's other receptions, plus maybe one still pending from before that was uploaded together with them
+    return suma(otros) || libres.some(o=>!o.dia && o.tarde.includes(d) && suma(otros+pide(o, r))) ? r : null;
   };
-  // Which day each reception was entered: best match first, and what it takes is no longer there for the next one
-  for(;;){
+  // Which day each reception was entered: best match first, and what it takes is no longer there for the next one. First every
+  // reception in its own day; then the pending ones in later files, where at least half of the lines must be equal
+  for(const tarde of [false, true]) for(;;){
     let best=null;
-    for(const s of S) if(!s.dia) for(const d of s.ds){
+    for(const s of S) if(!s.dia) for(const d of tarde?s.tarde:s.ds){
       let eq=0, hay=0; for(const l of s.con){ const r=fila(d, l); if(!r) continue; if(libre(r, s.sid)>0) hay++; if(igual(s, d, l)) eq++; }
-      if(!eq && hay<s.con.length/2) continue;
+      if(tarde ? eq<s.con.length/2 : !eq && hay<s.con.length/2) continue;
       const p=[eq/s.con.length, hay/s.con.length, -Math.abs(Date.parse(d)-Date.parse(s.cierre)), s.con.length];
       const c=best ? p.map((v,i)=>v-best.p[i]).find(v=>Math.abs(v)>1e-9)||0 : 1;
       if(c>0) best={ s, d, p };
@@ -7523,12 +7527,13 @@ function regRevisar(sesiones, dias){
     const { s, d }=best; s.dia=d;
     for(const l of s.con){ const r=igual(s, d, l) || fila(d, l); if(r) r.de.set(s.sid, (r.de.get(s.sid)||0)+Math.min(l.rec, Math.max(0, libre(r, s.sid)))); }
   }
-  // A line missing on its day may have been entered on another one
+  // A line missing (or short) on its day may have been completed on another one: exactly what was missing, taken by nobody
   for(const s of S) for(const l of s.con){
-    const r=s.dia && fila(s.dia, l); if(r && r.q>0) continue;
-    for(const d of s.ds) if(d!==s.dia){ const x=fila(d, l); if(x && !x.de.size && x.q>0 && Math.abs(x.q-l.rec)<=regTol(l.kgpz, l.rec)){ x.de.set(s.sid, l.rec); l.otro=x; break; } }
+    const r=s.dia && fila(s.dia, l); if(r && igual(s, s.dia, l)) continue;
+    const falta=entR2(l.rec-(r ? Math.max(0, libre(r, s.sid)) : 0)); if(falta<=regTol(l.kgpz, l.rec)) continue;
+    for(const d of s.ds.concat(s.tarde)) if(d!==s.dia){ const x=fila(d, l); if(x && !x.de.size && x.q>0 && Math.abs(x.q-falta)<=regTol(l.kgpz, falta)){ x.de.set(s.sid, falta); l.otro=x; l.otroDia=d; break; } }
   }
-  const usada=(r, d)=>r.de.size>0 || S.some(s=>s.ds.includes(d) && s.ls.some(l=>l.n===r.n));
+  const usada=(r, d)=>r.de.size>0 || S.some(s=>(s.ds.includes(d) || (!s.dia && s.tarde.includes(d))) && s.ls.some(l=>l.n===r.n));
   for(const s of S){
     const difs=[], extras=[];
     // same upload (burst), product outside every reception: entered but never received, or received under another product
@@ -7554,17 +7559,17 @@ function regRevisar(sesiones, dias){
       if(x.dir!=='sin_entrada') return x;
       // the same barcode on another product (entered there, maybe zeroed later), else a similar product of the same upload
       let otro=null;
-      if(l.k && ent===0) for(const d of [...new Set([s.dia].concat(s.ds))].filter(Boolean)){ const c=(D[d].byK.get(l.k)||[]).filter(o=>o!==r && o.n!==l.n && !usada(o, d)); if(c.length){ otro=c.find(o=>o.q===l.rec) || c[0]; break; } }
+      if(l.k && ent===0) for(const d of [...new Set([s.dia].concat(s.ds, s.tarde))].filter(Boolean)){ const c=(D[d].byK.get(l.k)||[]).filter(o=>o!==r && o.n!==l.n && !usada(o, d)); if(c.length){ otro=c.find(o=>o.q===l.rec) || c[0]; break; } }
       if(otro){ x.nota=`Mismo código que «${otro.producto}», que ${otro.q>0?'tiene entrada de '+otro.q:'se capturó y quedó en 0'}`; x.porCodigo=true; tomado.add(otro); return x; }
       // … or anywhere in the day's file: a similar product nobody received, with exactly this amount
-      const sueltas=ent===0 ? s.ds.flatMap(d=>D[d].rows.filter(o=>o.q>0 && o.kgpz===l.kgpz && Math.abs(o.q-l.rec)<1e-9 && !usada(o, d) && !extras.includes(o))) : [];
+      const sueltas=ent===0 ? s.ds.concat(s.tarde).flatMap(d=>D[d].rows.filter(o=>o.q>0 && o.kgpz===l.kgpz && Math.abs(o.q-l.rec)<1e-9 && !usada(o, d) && !extras.includes(o))) : [];
       const p=extras.concat(sueltas).filter(o=>!tomado.has(o)).map(o=>({ o, v:regParecido(o.producto, l.producto) })).filter(z=>z.v>=0.75).sort((a,b)=>b.v-a.v)[0];
       if(p){ x.nota=`¿Se capturó en «${p.o.producto}» (${p.o.q})?`; x.parecido=true; tomado.add(p.o); }
       return x;
     });
     for(const o of extras) if(!tomado.has(o)) res.push({ producto:o.producto, codigo:o.k, bc:o.bc, kgpz:o.kgpz, recibido:0, entrada:o.q, dir:'sin_recibir', nota:'En la misma captura, pero no está en la recepción' });
     const cargado=!!D[s.cierre], entro=!!s.dia || s.con.some(l=>l.otro) || res.some(x=>x.porCodigo||x.parecido);
-    out.set(s.sid, { estado:!entro ? (cargado?'amarillo':'espera') : res.length ? 'rojo' : 'verde', dia:s.dia, difs:entro?res:[], doble });
+    out.set(s.sid, { estado:!entro ? (cargado?'amarillo':'espera') : res.length ? 'rojo' : 'verde', dia:s.dia || s.con.reduce((a, l)=>l.otroDia>a?l.otroDia:a, '') || null, difs:entro?res:[], doble });
   }
   return out;
 }
@@ -7689,7 +7694,7 @@ function entEstadoHtml(e){
   if(ENT.sinTabla && !e.registro) return '';
   const cls={ verde:'green', rojo:'red', amarillo:'orange pend', sin_oc:'orange pend' }[e.estado]||'';
   let h=`<span class="tag ${cls}">${entTxt(e)}${e.manual?' *':''}</span>`;
-  if(e.registro && e.dia && e.dia!==e.cierre) h+=` <span class="muted" style="font-size:12px">entrada del ${escapeHtml(pvFechaCorta(e.dia))}</span>`;
+  if(e.registro && e.dia && e.dia!==e.cierre) h+=` <span class="muted" style="font-size:12px">${e.dia>e.cierre?'subida tarde, el':'entrada del'} ${escapeHtml(pvFechaCorta(e.dia))}</span>`;
   if(e.estado==='sin_oc') h+=` <span class="muted" style="font-size:12px">no se puede revisar contra el sistema</span>`;
   if(e.estado==='amarillo' && e.faltan.length && e.faltan.length<e.ocs.length) h+=` <span class="muted" style="font-size:12px">falta la OC ${e.faltan.map(escapeHtml).join(', ')}</span>`;
   return h;
@@ -7716,11 +7721,11 @@ function entMananaPintar(m){
 }
 async function entMananaHtml(m){
   await entLoad();
-  if(m==='admin'){ const R0=entRangoDe(VST(m)); await regLoad(null, R0.desde, ymdAdd(R0.hasta, 5)); }
+  if(m==='admin'){ const R0=entRangoDe(VST(m)); await regLoad(null, R0.desde, todayStr()); }
   if(ENT.sinTabla && !regHay(m)) return `<div class="note">Revisión de entradas en el sistema: falta correr <b>sql/pd-entradas.sql</b> en Supabase y activar la lectura de «Resumen» en el Apps Script.</div>`;
   const st=VST(m), R=entRangoDe(st), hoy=todayStr(), dias=daysBetween(R.desde, hoy)+1;
   if(!ENT.cerradas || ENT.dias<dias || Date.now()-ENT.tc>ENT_CACHE_MS){ ENT.cerradas=(await listCerradas(null, 'pd', dias)).filter(c=>!c.parcial && (c.hub!=='test-hub' || IS_LOCAL)); ENT.tc=Date.now(); ENT.dias=dias; }
-  const por=new Map(), estados=entTodas(ENT.cerradas.filter(c=>c.fecha>=R.desde && c.fecha<=R.hasta), m);
+  const por=new Map(), estados=entTodas(ENT.cerradas.filter(c=>c.fecha>=R.desde), m); // up to today: a later reception keeps what is its own
   for(const c of ENT.cerradas){
     const e=estados.get(c.session_id); if(!e || c.fecha<R.desde || c.fecha>R.hasta) continue;
     const esp=e.estado==='amarillo' || e.estado==='sin_oc', mal=e.estado==='rojo';
@@ -7777,7 +7782,8 @@ async function admCalendario(el, m='admin'){
   const ini=st.calMes+'-01', fin=ymdAdd(ymdAdd(ini,32).slice(0,7)+'-01',-1);
   const gridIni=ymdAdd(ini,-ymdDow(ini)), gridFin=ymdAdd(fin,6-ymdDow(fin));
   // a session that opened up to 14 days before the grid can still reach into it
-  const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(st.hub)}&tipo=in.(abrir,reemplazo,cerrar,admin,parcial)&fecha=gte.${ymdAdd(gridIni,-14)}&fecha=lte.${gridFin}&select=id,session_id,area,fecha,tipo,receptor,detalle,ts`);
+  // (Admin also reads the ones after it: a pending reception is looked for in later files, where theirs come first)
+  const evs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(st.hub)}&tipo=in.(abrir,reemplazo,cerrar,admin,parcial)&fecha=gte.${ymdAdd(gridIni,-14)}&fecha=lte.${m==='admin'?ymdAdd(gridFin, REG_TARDE):gridFin}&select=id,session_id,area,fecha,tipo,receptor,detalle,ts`);
   const by=new Map();
   for(const e of evs){
     let r=by.get(e.session_id);
@@ -7794,13 +7800,13 @@ async function admCalendario(el, m='admin'){
     if((e.tipo==='abrir' || e.tipo==='reemplazo') && d.envio) r.envio=d.envio; // latest snapshot: «Cerrar recepción» opens it
   }
   try{ await entLoad(); }catch(_){ ENT.sinTabla=true; } // entradas en el sistema: never blocks the calendar
-  if(m==='admin'){ try{ await regLoad(st.hub, ymdAdd(gridIni,-14), ymdAdd(gridFin, 5)); }catch(_){ REG.sinTabla=true; } }
+  if(m==='admin'){ try{ await regLoad(st.hub, ymdAdd(gridIni,-14), ymdAdd(gridFin, REG_TARDE)); }catch(_){ REG.sinTabla=true; } }
   // Acomodo (Jose, 2026-12-03): how much of each supplier reception was put away; latest answer per product wins
   let acoEvs=[]; try{ acoEvs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(st.hub)}&tipo=eq.acomodo&fecha=gte.${ymdAdd(gridIni,-14)}&fecha=lte.${gridFin}&select=session_id,sku_key,detalle&order=id.asc`); }catch(_){ acoEvs=null; }
   const acoBy=new Map(); for(const e of acoEvs||[]){ if(!acoBy.has(e.session_id)) acoBy.set(e.session_id, new Map()); acoBy.get(e.session_id).set(e.sku_key, e); }
   // Proveedor directo: one group for every supplier área (teal-light bars labelled with the supplier)
   const GRUPOS=AREAS.concat([{ id:'pd', name:'Proveedores' }]), grp=r=>isPdArea(r.area)?'pd':r.area, gi=r=>GRUPOS.findIndex(x=>x.id===grp(r));
-  const ses=[...by.values()].filter(r=>!r.borrada && gi(r)>=0);
+  let ses=[...by.values()].filter(r=>!r.borrada && gi(r)>=0);
   const newest={}; ses.forEach(r=>{ if(!newest[r.area] || r.session_id>newest[r.area]) newest[r.area]=r.session_id; }); // ids end in epoch ms
   ses.forEach(r=>{
     r.desde=r.fecha;
@@ -7809,6 +7815,7 @@ async function admCalendario(el, m='admin'){
     r.aco=acoEvs && r.cerrada ? acoResumen(r.cerrada, acoBy.get(r.session_id)) : null;
   });
   const ents=entTodas(ses.filter(r=>r.cerrada && isPdArea(r.area)).map(r=>r.cerrada), m); // all together: receptions can share a product's day total
+  ses=ses.filter(r=>r.fecha<=gridFin);
   ses.forEach(r=>{ r.ent=ents.get(r.session_id)||null; });
   ses.sort((a,b)=>gi(a)-gi(b) || a.desde.localeCompare(b.desde));
   _admCal=ses;
