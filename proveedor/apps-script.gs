@@ -5,7 +5,7 @@
  * Sources (all read with the deploying account's access):
  *   - MASTER «Fill Rate Oc Nacional» (feeds every hub's «Base Oc» / «OC {hub}» tab):
  *       «Base datos Compras»  open orders (Status Programado) of every hub: Comprador, Hub, Num Oc, Proveedor, Sku,
- *                             Item, Cod. Barras, Ud, Pedido, Cajas, Fecha, Entrada, Status. An order closed in
+ *                             Item, Cod. Barras, Ud, Pedido, Cajas, Fecha (de entrega), Entrada, Status. An order closed in
  *                             Retool leaves this tab (it moves to «Resumen» as Cerrado).
  *       «Catalogo2»           per-city catalog: Ciudad, Cód. de barras, Producto, Proveedor, Kg/Pz, V Anaquel.
  *                             Caducidad mínima = Fecha de entrega + V Anaquel (the hub files compute it the same way);
@@ -260,7 +260,7 @@ function entradasTodo_(secret) {
   filas.forEach(f => { if (f.data) props.setProperty('ehash_' + f.hub, datos[f.hub].hash); });
 }
 function parsearEntradas_(libro) {
-  const t = tabla_(libro, TABS.resumen, ['hub', 'num_oc', 'item', 'entrada']);
+  const t = tabla_(libro, TABS.resumen, ['hub', 'num_oc', 'item', 'entrada', 'fecha']);
   const C = t.col, porCodigo = {};
   Object.keys(HUBS).forEach(slug => { porCodigo[HUBS[slug].hub] = slug; });
   const hoy = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), desde = addDays_(hoy, -ENTRADAS_DIAS);
@@ -559,18 +559,29 @@ function desfase_(v, d) {
   }
   return malas >= DESFASE_FILAS ? primera : 0;
 }
+// Other names compras has used for a column (2026-12-23: «Fecha» became «Fecha de entrega» in «Base datos Compras» and
+// «Resumen», and every hub lost its orders). The script's own name wins when the tab has both.
+const ALIAS = { fecha: ['fecha_de_entrega', 'fecha_entrega'], sku: ['sku_proveedor'] };
+function columnas_(fila) {
+  const col = {};
+  (fila || []).forEach((name, j) => { const k = colKey_(name); if (k && col[k] == null) col[k] = j; });
+  Object.keys(ALIAS).forEach(k => {
+    const otro = ALIAS[k].filter(a => col[a] != null)[0];
+    if (col[k] == null && otro) col[k] = col[otro];
+  });
+  return col;
+}
 function tabla_(libro, nombre, need) {
   const t = libro.tabs[nombre];
   if (!t) throw new Error('No existe la pestaña «' + nombre + '»');
   const v = t.v, d = t.d; // the API drops trailing empty cells, so rows can be shorter than the header
   let h = -1;
   for (let i = 0; i < Math.min(6, d.length); i++) {
-    const names = (d[i] || []).map(colKey_);
-    if (need.every(n => names.indexOf(n) >= 0)) { h = i; break; }
+    const c = columnas_(d[i]);
+    if (need.every(n => c[n] != null)) { h = i; break; }
   }
   if (h < 0) throw new Error('«' + nombre + '»: no encontré los encabezados ' + need.join(', '));
-  const col = {};
-  d[h].forEach((name, j) => { const k = colKey_(name); if (k && col[k] == null) col[k] = j; });
+  const col = columnas_(d[h]);
   const rows = [];
   for (let i = h + 1; i < Math.max(v.length, d.length); i++) rows.push({ n: i + 1, v: v[i] || [], d: d[i] || [] });
   return { col: col, rows: rows };

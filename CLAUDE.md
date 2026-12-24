@@ -79,6 +79,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   Inicio and Recibir and «Agregar a esta recepción» (compras may have just fixed the sheet). Demo answers the copy from
   the fake bridge. Localhost reads
   `fixtures/proveedor_mh-contry.json` (gitignored); `?pdlive=1` uses the live URL. test-hub borrows mh-contry.
+  **Renamed columns (2026-12-23):** compras renamed «Fecha» to «Fecha de entrega» (and added «Sku Calii») in «Base datos
+  Compras» and «Resumen»; every hub lost its orders. `ALIAS` in the script maps other names to ours: add a renamed column
+  there. Added or moved columns are harmless. `node tests/bridge.test.mjs`.
 - Each supplier is an internal área `pd-{provSlug}` (§6.0): same folders, sessions, closing, deleting. `areaName()`
   shows the supplier name (`PD_NAMES`); never show `pd-…` to a receptor.
 - Inicio: ¿De dónde viene? CH Guadalupe | Proveedor directo → Hub → ¿Quién recibe? → ¿Qué proveedor llegó?
