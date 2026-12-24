@@ -554,6 +554,24 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - «Ver» = `openRecepcion(info, 'captura')`, back → `capVolver` (filters kept). Reports are read with `?v=` to skip the CDN's old copy.
 - Modo prueba: MH Avícola, 3 orders + a reposición today, 2 yesterday; panel tab «Comercial» → Captura.
 
+## Paquetería (2026-12-23, Jose)
+- **CH Guadalupe only** (`PAQ_HUBS`, `paqHubOk`; also test-hub on localhost; Modo prueba only when the hub picked is CH Guadalupe). Some
+  suppliers ship by parcel carrier: the box is taken in but reviewed later. Inicio → Proveedor directo → hub → receptor → «Paquetería»
+  (state `INI.paq`, memory only): same «Buscar proveedor u OC» (`pdFiltrar`), tick the OC (nothing preselected when there are several),
+  optional photo of where it was left → «Marcar como en el hub». Below, «En el hub, por revisar»: Revisar (→ the normal supplier panel
+  with those OCs ticked) / Ver dónde está / Quitar (marked by mistake).
+- **The search shows every pending OC** (Jose, 2026-12-23: leave it so; there's no defined list of paquetería suppliers and nothing on the OC says it).
+- Marking receives nothing. «Revisada» is never marked by hand: it's the normal reception of the same pdKey being closed
+  (`paqArmar` in `/* PAQ-PURE */`, `node tests/paqueteria.test.mjs`); reabrir / borrar put it back.
+- `rec_events` tipo **`paqueteria`**, own session_id `{hub}__paq__{fecha}__{epochMs}`, área `pd-{prov}`: `{accion:'llego', proveedor, ocs, num_oc,
+  fechas_entrega, foto, comercial, comprador}` | `{accion:'quitar'}`. Photo `recibo/paqueteria/{hub}/{fecha}__{epochMs}.jpg` (≤ 1600 px). Written
+  online only, no outbox (comercial must see it now); a retry keeps the same id. `paqLeer` failing never blocks the orders (`INI.pd.paq` null).
+- Supplier list and panel say «paquete en el hub»; `pdConfirmaFecha` («¿Ya llegó?») skips those OCs.
+- **Calendario → «Paquetería»** (`calPaqueteria`, Admin and Comercial, view only; switch «Recepciones | Paquetería» only when the hub is CH
+  Guadalupe, `st.calVista`): one bar per package from arrival to review, up to today while it waits. Yellow (`--c-pend`) = in the hub, teal =
+  revisada. Tap → arrival, who, photo, «Ver recepción». It replaced a tab in Comercial (Jose, same day). No Slack message.
+- Modo prueba: planted once at CH Guadalupe (`DEMO.st.paqPlantado`), panel tab «Comercial» → Paquetería; images are kept there as data URLs.
+
 ## Comercial view (comercial-plan.md — phase 1 built 2026-11-25)
 - «Comercial» pill top-right of Inicio (`.com-btn`) → `screen-comercial` (`renderComercial`, body `#com-body`, tabs into
   `#com-tab`): Calendario (default) / Proveedores / Códigos. No PIN. State `COM`, reset by `openComercial()` every time it's

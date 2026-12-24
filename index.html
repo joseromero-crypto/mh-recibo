@@ -735,6 +735,7 @@ function demoRes(body, status=200, type='application/json'){
   return new Response(body==null?null:(typeof body==='string'?body:JSON.stringify(body)), { status, headers:{ 'Content-Type':type } });
 }
 async function demoBodyText(b){ if(b==null) return ''; if(typeof b==='string') return b; if(b.text) return await b.text(); return String(b); }
+function demoDataUrl(blob){ return new Promise((ok,ko)=>{ const r=new FileReader(); r.onload=()=>ok(r.result); r.onerror=()=>ko(r.error); r.readAsDataURL(blob); }); } // photos: paqFotoUrl shows them as they are
 async function demoFetch(input, init={}){
   const url=typeof input==='string'?input:input.url, method=String(init.method||'GET').toUpperCase();
   await new Promise(r=>setTimeout(r, 60+Math.random()*120)); // a little latency, so loaders and «Subiendo…» show
@@ -779,7 +780,7 @@ async function demoFetch(input, init={}){
     if(rest.startsWith('object/public/')) return DEMO.realFetch(input, init); // sorting-hub, masterview
     if(rest.startsWith('object/'+BUCKET+'/') && method==='POST'){
       const p=decodeURIComponent(rest.slice(('object/'+BUCKET+'/').length)), h=init.headers||{};
-      F[p]={ text:await demoBodyText(init.body), type:String(h['Content-Type']||'text/plain'), t:serverNow().toISOString() };
+      F[p]={ text:/^image\//.test((init.body&&init.body.type)||'')?await demoDataUrl(init.body):await demoBodyText(init.body), type:String(h['Content-Type']||'text/plain'), t:serverNow().toISOString() };
       DEMO_SAVE(); return demoRes({ Key:BUCKET+'/'+p });
     }
     if(rest==='object/'+BUCKET && method==='DELETE'){
@@ -1175,6 +1176,7 @@ function showScreen(id){
 function backArm(){ try{ if(!(history.state&&history.state.mrBack)) history.pushState({mrBack:1}, ''); }catch(_){} }
 function iniBack(){
   if(INI.origen==='pd'){
+    if(INI.paq){ if(INI.paq.prov) paqOtro(); else paqSalir(); return true; }
     if(INI.prov){ pdCambiarProv(); return true; }
     if(INI.receptor){ iniPick('receptor', null); return true; }
   } else {
@@ -1329,9 +1331,9 @@ function receptoresDeHub(slug){ return (RECEPTORES && typeof RECEPTORES==='objec
 function iniPick(k, v){
   INI[k]=v;
   if(k==='origen'){ INI.hub=null; INI.area=null; INI.receptor=null; }
-  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; INI.rp=null; _pdTok++; }
+  if(k==='origen' || k==='hub'){ INI.area=null; INI.receptor=null; INI.prov=null; INI.pd=undefined; INI.ocSel=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; INI.rp=null; INI.paq=null; _pdTok++; }
   if(k==='area'){ INI.receptor=null; }
-  if(k==='receptor' && INI.origen==='pd'){ INI.prov=null; INI.area=null; INI.ocSel=null; INI.otro=null; INI.rp=null; }
+  if(k==='receptor' && INI.origen==='pd'){ INI.prov=null; INI.area=null; INI.ocSel=null; INI.otro=null; INI.rp=null; INI.paq=null; }
   INI.active=undefined;
   renderInicio();
   if(INI.origen==='pd'){ if(k==='receptor') pdLoad(); }
@@ -1385,7 +1387,7 @@ function renderInicio(){
   }
   if(INI.origen==='pd'){
     if(INI.hub) h+=receptorStepHtml(3);
-    if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ¿Qué proveedor llegó?</div>${pdStepHtml()}
+    if(INI.hub && INI.receptor) h+=`<div class="step"><div class="step-title">4 · ${INI.paq?'Paquetería':'¿Qué proveedor llegó?'}</div>${pdStepHtml()}
       <button class="link-btn" onclick="openRecepciones(true)">Recepciones de proveedor cerradas (para registrar en el sistema)</button></div>`;
     h+=`<button class="link-btn" style="color:var(--gray-500);margin-top:28px" onclick="openAdmin()">Admin</button>`;
     b.innerHTML=h; if(!INI.prov) pdFiltrar(INI.pdQ); return;
@@ -1443,6 +1445,7 @@ async function refreshActive(){
 function goInicio(){
   closeCamera(); closeSheet();
   if(INI.origen==='captura') INI.hub=null; // Captura asks for the hub's name on every entry
+  INI.paq=null;
   if(INI.rp){ INI.rp=null; INI.area=null; } // back from a reposición: the supplier list
   showScreen('screen-inicio'); renderInicio();
   if(INI.origen==='pd'){ if(INI.receptor) pdLoad(); if(INI.area) refreshActive(); }
@@ -1691,7 +1694,8 @@ async function pdLoad({ prov=null, fresh=false, live=false }={}){
   if(!prov){ INI.pd=undefined; renderInicio(); }
   else if(INI.pd && INI.pd.data){ INI.pd.releyendo=true; renderInicio(); }
   try{
-    const [data, ses]=await Promise.all([ pdFetch(slug, { prov, fresh, live }), pdSesiones(slug).catch(()=>({ abiertas:new Map(), recibidas:new Map(), offline:true })) ]);
+    const [data, ses, paq]=await Promise.all([ pdFetch(slug, { prov, fresh, live }), pdSesiones(slug).catch(()=>({ abiertas:new Map(), recibidas:new Map(), offline:true })),
+      paqHubOk(slug) ? paqLeer(slug).catch(()=>null) : null ]); // paquetería never holds the orders: null = couldn't be read
     if(tok!==_pdTok || slug!==INI.hub) return;
     if(prov && INI.pd && INI.pd.data){ // merge the supplier's fresh lines into the full answer
       const full=INI.pd.data;
@@ -1699,8 +1703,8 @@ async function pdLoad({ prov=null, fresh=false, live=false }={}){
         .sort((a,b)=>a.fecha_entrega.localeCompare(b.fecha_entrega) || a.proveedor.localeCompare(b.proveedor,'es'));
       Object.assign(full.contactos, data.contactos);
       full.leido=data.leido; full.catalogo=data.catalogo;
-      INI.pd={ data:full, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline };
-    } else INI.pd={ data, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline };
+      INI.pd={ data:full, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline, paq };
+    } else INI.pd={ data, abiertas:ses.abiertas, recibidas:ses.recibidas, repos:ses.repos, offlineSes:!!ses.offline, paq };
     if(INI.prov) pdDefaultSel();
   }catch(e){
     if(tok!==_pdTok) return;
@@ -1794,6 +1798,7 @@ function pdStepHtml(){
   if(P===undefined) return `<div class="muted">Leyendo las órdenes de proveedor…</div>`;
   if(P.error) return `<div class="err-box">${escapeHtml(P.error)}</div><button class="btn btn-secondary btn-block" onclick="pdLoad({fresh:true})">Reintentar</button>`;
   if(INI.rp) return rpPanelHtml();
+  if(INI.paq) return paqPanelHtml();
   if(INI.prov) return pdPanelHtml();
   const d=P.data, t=todayStr();
   // one row per supplier: open reception on top, then pending orders by nearest date, then fully received
@@ -1813,6 +1818,7 @@ function pdStepHtml(){
   // Reposiciones (reposiciones-plan, 2026-12-08): the supplier brings what the FDR says we're owed
   const nRp=P.repos?P.repos.size:0;
   let h0=rpHubOk(INI.hub)?`<button class="choice big" style="width:100%;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center" onclick="rpAbrir()"><span>Reposición<span class="pd-sub" style="display:block;font-weight:500">El proveedor trae lo del formato de devolución</span></span>${nRp?`<span class="tag orange">${nRp} abierta${nRp===1?'':'s'}</span>`:''}</button>`:'';
+  h0+=paqBotonHtml();
   // Search (2026-12-01, CH Guadalupe has many open OCs): supplier name or Num Oc; filters the buttons in place (pdFiltrar)
   const ocsDe=name=>{ const p=provs.get(normName(name)); return p?[...p.pend, ...p.rec].map(o=>o.num_oc||'').join(' '):''; };
   const total=abiertas.length+provs.size-lejos.length;
@@ -1828,7 +1834,7 @@ function pdStepHtml(){
       const best=p.pend.slice().sort((a,b)=>near(a)-near(b))[0], same=p.pend.filter(o=>o.fecha_entrega===best.fecha_entrega);
       const n=new Set(same.flatMap(o=>o.lineas.map(l=>l.codigo||l.producto))).size;
       const extra=p.pend.length>same.length?` · +${p.pend.length-same.length} orden${p.pend.length-same.length===1?'':'es'} más`:'';
-      return btn(p.name, `${n} producto${n===1?'':'s'} · ${pdFechaLabel(best.fecha_entrega)}${extra}`, '', true, false, lej);
+      return btn(p.name, `${n} producto${n===1?'':'s'} · ${pdFechaLabel(best.fecha_entrega)}${extra}${p.pend.some(paqDeOc)?' · <b>paquete en el hub</b>':''}`, '', true, false, lej);
     };
   if(pend.length) h+=`<div class="pd-list">`+pend.map(p=>filaPend(p, false)).join('')+`</div>`;
   if(!abiertas.length && !pend.length) h+=`<div class="info-card">No hay órdenes de proveedor abiertas para este hub.</div>`;
@@ -1884,6 +1890,7 @@ function pdPanelHtml(){
     const o=pend[0];
     h+=`<div class="info-card" style="margin-bottom:8px"><b>${o.num_oc?'OC '+escapeHtml(o.num_oc):'Orden'}</b> · ${o.lineas.length} producto${o.lineas.length===1?'':'s'}<div class="muted" style="font-size:13px">${pdFechaLabel(o.fecha_entrega)}</div></div>`;
   }
+  h+=paqAvisoHtml(pend);
   const ct=pdContactoLinea(pdContactos(prov));
   if(ct) h+=`<div class="pd-contacto" style="margin:0 2px 10px">${ct}</div>`;
   const sel=pend.filter(o=>INI.ocSel.has(pdKey(o)));
@@ -1901,7 +1908,7 @@ function pdPanelHtml(){
 // opened the same OC 15 s after the phone closed it).
 const PD_DIAS_ANTES=3;
 async function pdConfirmaFecha(prov, keys){
-  const t=todayStr(), lejos=pdOrdenesDe(prov).filter(o=>keys.has(pdKey(o)) && daysBetween(t, o.fecha_entrega)>=PD_DIAS_ANTES);
+  const t=todayStr(), lejos=pdOrdenesDe(prov).filter(o=>keys.has(pdKey(o)) && !paqDeOc(o) && daysBetween(t, o.fecha_entrega)>=PD_DIAS_ANTES);
   if(!lejos.length) return true;
   const n=lejos.length, v=await showModal({ title:`¿Ya llegó ${n===1?'esta orden':'todo esto'} de ${prov}?`,
     html:lejos.map(o=>`<p><b>${o.num_oc?'OC '+escapeHtml(o.num_oc):'La orden'}</b> es para el <b>${dowCorto(o.fecha_entrega)} ${fechaLarga(o.fecha_entrega)}</b> (faltan ${daysBetween(t, o.fecha_entrega)} días).</p>`).join('')
@@ -2224,6 +2231,251 @@ async function rpBoxLoad(I){
       <div class="muted" style="font-size:13px">${r.previas.length?`${r.previas.length} reposición${r.previas.length===1?'':'es'}: ${r.previas.map(p=>fechaLarga(p.fecha)).join(', ')}.`:'El proveedor aún no repone nada del formato de devolución.'}</div>
       ${debe.length?`<div style="margin-top:6px">${debe.map(g=>`<div class="fac-item"><span>${escapeHtml(g.producto)}<br><small class="muted">${g.motivos.map(m=>RP_MOT_CORTO[m.motivo]||m.motivo).join(', ')}${g.rep>0?` · ya llegaron ${rpQ(g.rep,g)}`:''}</small></span><b>${rpQ(g.debe,g)}</b></div>`).join('')}</div>`:'<div style="margin-top:4px">Ya se repuso todo.</div>'}</div>`;
   }catch(_){ const box=document.getElementById('rp-box'); if(box && tok===_rpBoxTok) box.innerHTML=''; }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════════════
+   PAQUETERÍA (Jose, 2026-12-23) — CH Guadalupe only. Some suppliers send their order by parcel carrier: the box is taken in
+   but often reviewed days later. Inicio → Proveedor directo → «Paquetería»: search the order (any pending OC, for now), mark
+   it as in the hub, with a photo of where it was left. The calendar's Paquetería view shows it arrived and, later, that it was reviewed.
+   Marking a package receives nothing: the review is the normal supplier reception, and closing it is what makes the package
+   «revisada» (by pdKey; nobody marks it twice).
+   rec_events tipo 'paqueteria' (append-only, its own session_id '{hub}__paq__{fecha}__{epochMs}', área pd-{prov}):
+     { accion:'llego', proveedor, ocs:[pdKey], num_oc:[…], fechas_entrega:[…], foto, comercial, comprador }
+     { accion:'quitar' }   marked by mistake
+   Photo: recibo/paqueteria/{hub}/{fecha}__{epochMs}.jpg
+   ════════════════════════════════════════════════════════════════════════════════════ */
+const PAQ_HUBS=['ch-guadalupe'], PAQ_PX=1600, PAQ_Q=0.75;
+function paqHubOk(slug){ return PAQ_HUBS.includes(slug) || (IS_LOCAL && slug==='test-hub'); }
+/* PAQ-PURE:BEGIN — no DOM, no globals: node tests/paqueteria.test.mjs */
+// paqs = 'paqueteria' rows; recs = abrir | reemplazo | cerrar | admin rows of supplier receptions with ocs / accion projected.
+// → packages, latest arrival first, each OC with its state: 'pend' | 'abierta' (reception open) | 'cerrada' (reviewed).
+// Package estado: 'revisada' (every OC closed) | 'abierta' (one is being reviewed) | 'pend'.
+function paqArmar(paqs, recs){
+  const orden=(a,b)=>a.id-b.id, m=new Map(), ses=new Map(), oc=new Map();
+  for(const e of paqs.slice().sort(orden)){
+    const d=e.detalle||{};
+    if(d.accion==='llego') m.set(e.session_id, { id:e.session_id, ts:e.ts, fecha:e.fecha, receptor:e.receptor||'', proveedor:d.proveedor||'', ocs:d.ocs||[], num_oc:d.num_oc||[],
+      fechas_entrega:d.fechas_entrega||[], foto:d.foto||null, comercial:d.comercial||'', comprador:d.comprador||'' });
+    else if(d.accion==='quitar') m.delete(e.session_id);
+  }
+  for(const e of recs.slice().sort(orden)){
+    if(/--rp$/.test(e.area||'')) continue; // a reposición is never an order's review
+    const s=ses.get(e.session_id)||{ sid:e.session_id, ocs:[], closed:null, borrada:false }; ses.set(e.session_id, s);
+    if(e.tipo!=='admin' && Array.isArray(e.ocs)) s.ocs=e.ocs;
+    if(e.tipo==='cerrar') s.closed=e.ts;
+    else if(e.accion==='reabrir') s.closed=null;
+    else if(e.accion==='borrar') s.borrada=true;
+  }
+  for(const s of ses.values()) if(!s.borrada) for(const k of s.ocs){
+    const p=oc.get(k); if(p && p.estado==='cerrada' && !s.closed) continue; // a closed reception of the OC wins
+    oc.set(k, { estado:s.closed?'cerrada':'abierta', sid:s.sid, ts:s.closed });
+  }
+  const list=[...m.values()].map(p=>{
+    p.detalle=p.ocs.map(k=>Object.assign({ key:k }, oc.get(k)||{ estado:'pend' }));
+    p.cerradas=p.detalle.filter(x=>x.estado==='cerrada').length;
+    p.estado=p.detalle.length && p.cerradas===p.detalle.length ? 'revisada' : p.detalle.some(x=>x.estado==='abierta') ? 'abierta' : 'pend';
+    p.revisada=p.estado==='revisada' ? p.detalle.map(x=>x.ts).sort().pop() : null;
+    return p;
+  }).sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts));
+  const enHub=new Map(); for(const p of list) for(const x of p.detalle) if(x.estado!=='cerrada') enHub.set(x.key, p);
+  return { list, enHub, ordenes:oc };
+}
+/* PAQ-PURE:END */
+async function paqLeer(slug){
+  const paqs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(slug)}&tipo=eq.paqueteria&select=id,session_id,fecha,receptor,detalle,ts&order=id.asc`);
+  const desde=paqs.reduce((a,e)=>e.fecha<a?e.fecha:a, addDaysStr(todayStr(), -30)); // same 30 days as pdSesiones, or back to the oldest package
+  const recs=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(slug)}&area=like.pd-*&fecha=gte.${desde}&tipo=in.(abrir,reemplazo,cerrar,admin)&select=id,session_id,area,tipo,ts,ocs:detalle->ocs,accion:detalle->>accion&order=id.asc`);
+  return paqArmar(paqs, recs);
+}
+function paqDe(){ return (INI.pd && INI.pd.paq) || null; }
+function paqDeOc(o){ const P=paqDe(); return P ? P.enHub.get(pdKey(o)) : undefined; } // the package this pending OC is waiting in
+function paqPend(P){ return P.list.filter(p=>p.estado!=='revisada'); }
+function paqOcsTxt(p){ return p.num_oc.length ? 'OC '+p.num_oc.join(', ') : p.ocs.length===1 ? 'Orden sin número' : `${p.ocs.length} órdenes`; }
+function paqCuando(ts){ const f=localDateStr(new Date(ts)), n=daysBetween(f, todayStr()); return `${n===0?'hoy':n===1?'ayer':'el '+fechaLarga(f)} a las ${localHM(new Date(ts))}`; }
+function paqEspera(p){ const n=daysBetween(localDateStr(new Date(p.ts)), todayStr()); return n<1?'':n===1?' · lleva 1 día':` · lleva ${n} días`; }
+function paqFotoUrl(path){ return DEMO ? ((DEMO.st.files[path]||{}).text||'') : `${SB_URL}/storage/v1/object/public/${BUCKET}/${path}`; }
+async function paqVerFoto(path, titulo){
+  const u=escapeHtml(paqFotoUrl(path));
+  await showModal({ title:titulo||'Dónde está el paquete', html:`<img class="fac-foto-full" src="${u}" alt="Foto de dónde está el paquete" onerror="this.outerHTML='<div class=&quot;err-box&quot;>No se pudo cargar la foto. Revisa tu conexión.</div>'">`, buttons:[{ label:'Cerrar', value:null }] });
+}
+function paqFotoBtn(p){ return p.foto ? `<button class="btn btn-secondary" onclick="paqVerFoto(${facJs(p.foto)}, ${facJs(p.proveedor+' · dónde está')})">Ver dónde está</button>` : ''; }
+// The way in, above the search (like Reposición)
+function paqBotonHtml(){
+  if(!paqHubOk(INI.hub)) return '';
+  const P=paqDe(), n=P?paqPend(P).length:0;
+  return `<button class="choice big" style="width:100%;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;text-align:left" onclick="paqAbrir()"><span>Paquetería<span class="pd-sub" style="display:block;font-weight:500">Marca lo que llegó y mira lo que falta por revisar</span></span>${n?`<span class="tag orange" style="flex:none">${n} por revisar</span>`:''}</button>`;
+}
+// Supplier panel: this order is already in the hub, and where
+function paqAvisoHtml(pend){
+  return [...new Set(pend.map(paqDeOc).filter(Boolean))].map(p=>`<div class="info-card" style="margin-bottom:8px"><b>El paquete ya está en el hub</b> · ${escapeHtml(paqOcsTxt(p))}
+    <div class="muted" style="font-size:13px">Llegó ${paqCuando(p.ts)}${p.receptor?' · '+escapeHtml(p.receptor):''}</div>${p.foto?`<div class="fac-btns">${paqFotoBtn(p)}</div>`:''}</div>`).join('');
+}
+
+/* ── INI.paq = { prov, sel:Set(pdKey), foto:Blob, url, busy, epoch } (memory only, rule 7); prov null = search + pending list ── */
+function paqSoltar(){ const q=INI.paq; if(q && q.url) URL.revokeObjectURL(q.url); }
+function paqAbrir(){ INI.paq={ prov:null }; INI.prov=null; INI.area=null; INI.otro=null; INI.pdQ=''; INI.pdTodos=false; renderInicio(); }
+function paqSalir(){ if(INI.paq && INI.paq.busy) return; paqSoltar(); INI.paq=null; INI.pdQ=''; INI.pdTodos=false; renderInicio(); }
+function paqOtro(){ if(INI.paq && INI.paq.busy) return; paqSoltar(); INI.paq={ prov:null }; renderInicio(); }
+// OCs that can still be marked: not received, not being received, not already in the hub
+function paqLibres(prov){
+  const P=INI.pd, abiertas=new Set([...((P&&P.abiertas)||new Map()).values()].flatMap(s=>s.ocs||[]));
+  return ((P&&P.data&&P.data.ordenes)||[]).filter(o=>(!prov || sameName(o.proveedor, prov)) && !pdRecibida(o) && !abiertas.has(pdKey(o)) && !paqDeOc(o));
+}
+function paqPick(i){
+  const prov=INI._paqProvs[i], ocs=paqLibres(prov);
+  INI.paq={ prov, sel:new Set(ocs.length===1?[pdKey(ocs[0])]:[]) }; // several → the person says which one came: a wrong OC would misinform comercial
+  renderInicio(); setTimeout(()=>{ const el=document.getElementById('pd-panel'); if(el) el.scrollIntoView({ behavior:'smooth', block:'start' }); }, 30);
+}
+function paqToggle(k){ const s=INI.paq.sel; if(INI.paq.busy) return; s.has(k)?s.delete(k):s.add(k); renderInicio(); }
+function paqPanelHtml(){
+  const q=INI.paq, P=paqDe();
+  if(!P) return `<div class="err-box">No se pudo leer la paquetería. Revisa tu conexión.</div><button class="btn btn-secondary btn-block" onclick="pdLoad()">Reintentar</button><button class="link-btn" onclick="paqSalir()">Volver</button>`;
+  if(q.prov) return paqFormHtml();
+  const provs=new Map(), t=todayStr();
+  for(const o of paqLibres()){ const k=normName(o.proveedor); if(!provs.has(k)) provs.set(k, { name:o.proveedor, ocs:[] }); provs.get(k).ocs.push(o); }
+  const cerca=p=>Math.min(...p.ocs.map(o=>Math.abs(daysBetween(t, o.fecha_entrega))));
+  const L=[...provs.values()].sort((a,b)=>cerca(a)-cerca(b) || a.name.localeCompare(b.name,'es')), nOc=L.reduce((a,p)=>a+p.ocs.filter(o=>!pdLejos(o)).length, 0);
+  INI._paqProvs=L.map(p=>p.name);
+  let h=`<div class="info-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><b style="font-size:18px">¿Qué paquete llegó?</b><br><span class="muted">Solo se marca que ya está en el hub. Se revisa después, con la recepción normal.</span></span><button class="link-btn" style="margin:0;padding:8px 4px" onclick="paqSalir()">Volver</button></div>`;
+  // same search as the supplier list: pdFiltrar works on these ids and classes
+  if(L.length) h+=`<div style="margin-bottom:8px"><input id="pd-buscar" class="text-input" type="search" placeholder="Buscar proveedor u OC" autocomplete="off" value="${escapeHtml(INI.pdQ)}" oninput="pdFiltrar(this.value)"></div>
+    <div id="pd-buscar-nada" class="muted" style="margin-bottom:8px;display:none">Ningún proveedor u OC pendiente coincide. Sin orden cargada no se puede marcar: avisa a comercial.</div>
+    <div class="pd-list">${L.map((p,i)=>{ const o=p.ocs.slice().sort((a,b)=>Math.abs(daysBetween(t,a.fecha_entrega))-Math.abs(daysBetween(t,b.fecha_entrega)))[0], n=p.ocs.length;
+      return `<button class="choice pd-prov oculto"${p.ocs.every(pdLejos)?' data-lejos="1"':''} data-q="${escapeHtml(normName(p.name+' '+p.ocs.map(x=>x.num_oc||'').join(' ')))}" onclick="paqPick(${i})"><span>${escapeHtml(p.name)}</span><span class="pd-sub">${n===1?(o.num_oc?'OC '+escapeHtml(o.num_oc):'1 orden'):n+' órdenes'} · ${pdFechaLabel(o.fecha_entrega)}</span></button>`; }).join('')}</div>
+    <button id="pd-todos" class="btn btn-secondary btn-block" style="margin-top:8px" data-n="${nOc}" onclick="pdVerTodos()">Ver OC programadas (${nOc})</button>`;
+  else h+=`<div class="info-card">No hay órdenes pendientes por marcar.</div>`;
+  const pend=paqPend(P).slice().reverse(); // the one waiting longest first
+  h+=`<div class="step-title" style="margin-top:20px">En el hub, por revisar · ${pend.length}</div>`;
+  h+=pend.length ? pend.map(p=>`<div class="adm-row"><b>${escapeHtml(p.proveedor)}</b> · ${escapeHtml(paqOcsTxt(p))}${p.estado==='abierta'?' <span class="tag">en revisión</span>':''}
+      <div class="muted" style="font-size:13px">Llegó ${paqCuando(p.ts)}${p.receptor?' · '+escapeHtml(p.receptor):''}${paqEspera(p)}${p.cerradas?` · ${p.cerradas} de ${p.ocs.length} OC revisadas`:''}${p.foto?'':' · sin foto'}</div>
+      <div class="btns"><button class="btn btn-secondary" onclick="paqRevisar(${facJs(p.id)})">${p.estado==='abierta'?'Continuar':'Revisar'}</button>${paqFotoBtn(p)}${p.estado==='pend' && !p.cerradas?`<button class="btn btn-secondary" onclick="paqQuitar(${facJs(p.id)})">Quitar</button>`:''}</div></div>`).join('')
+    : `<div class="muted">Nada pendiente.</div>`;
+  return h+`<button class="link-btn" onclick="pdReleer()">Volver a leer las órdenes</button>`;
+}
+function paqFormHtml(){
+  const q=INI.paq, ocs=paqLibres(q.prov), dis=q.busy?' disabled':'';
+  let h=`<div id="pd-panel" class="info-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">${escapeHtml(q.prov)}</b><button class="link-btn" style="margin:0;padding:8px 4px"${dis} onclick="paqOtro()">Cambiar</button></div>`;
+  if(!ocs.length) return h+`<div class="warn-box">Las órdenes de este proveedor ya están marcadas o en recepción.</div>`;
+  h+=`<div class="step-title">${ocs.length===1?'Orden':'¿Qué orden llegó?'}</div>`+(ocs.length===1?'':`<div class="muted" style="font-size:13px;margin-bottom:6px">Revisa la OC en la guía o en la remisión del paquete.</div>`)
+    +`<div class="pd-list">${ocs.map(o=>{ const k=pdKey(o), on=q.sel.has(k);
+      return `<label class="pd-oc ${on?'sel':''}"><input type="checkbox" class="chk" ${on?'checked':''}${dis} onchange="paqToggle(${facJs(k)})"><span><b>${o.num_oc?'OC '+escapeHtml(o.num_oc):'Orden'}</b> · ${o.lineas.length} producto${o.lineas.length===1?'':'s'}<br><span class="pd-sub">${pdFechaLabel(o.fecha_entrega)}</span></span></label>`; }).join('')}</div>
+    <div class="step-title" style="margin-top:16px">Foto de dónde quedó</div>`;
+  h+=q.url ? `<img class="fac-foto-full" src="${q.url}" alt="Foto de dónde quedó el paquete"><div class="fac-btns" style="margin-top:0"><button class="btn btn-secondary"${dis} onclick="paqFoto(true)">Tomar otra</button><button class="btn btn-secondary"${dis} onclick="paqQuitarFoto()">Quitar foto</button></div>`
+    : `<div class="muted" style="font-size:13px">Opcional: que se vea el paquete y el lugar, para encontrarlo al revisarlo.</div><div class="fac-btns"><button class="btn btn-secondary"${dis} onclick="paqFoto(true)">Tomar foto</button><button class="btn btn-secondary"${dis} onclick="paqFoto(false)">Elegir foto</button></div>`;
+  return h+`<button class="btn btn-primary btn-block" style="margin-top:16px" ${q.sel.size&&!q.busy?'':'disabled'} onclick="paqGuardar()">${q.busy?'Guardando…':'Marcar como en el hub'}</button>`;
+}
+function paqFoto(cam){
+  let inp=document.getElementById('paq-input');
+  if(!inp){ inp=document.createElement('input'); inp.type='file'; inp.id='paq-input'; inp.accept='image/*'; inp.hidden=true; inp.onchange=()=>paqFotoLista(inp); document.body.appendChild(inp); }
+  if(cam) inp.setAttribute('capture','environment'); else inp.removeAttribute('capture');
+  inp.value=''; inp.click();
+}
+async function paqFotoLista(inp){
+  const q=INI.paq, file=(inp.files||[])[0]; if(!q || !q.prov || q.busy || !file) return;
+  let b; try{ b=await facReduce(file, PAQ_PX, PAQ_Q); }catch(e){ toast(e.message||'No se pudo abrir la foto'); return; }
+  if(INI.paq!==q || q.busy) return; // left, or already saving
+  paqSoltar(); q.foto=b; q.url=URL.createObjectURL(b); renderInicio();
+}
+function paqQuitarFoto(){ paqSoltar(); INI.paq.foto=null; INI.paq.url=null; renderInicio(); }
+// Online only: comercial has to see it now. On an error the form stays as it was, photo included, to try again.
+async function paqGuardar(){
+  const q=INI.paq, hub=INI.hub; if(!q || q.busy || !q.sel.size) return;
+  const ocs=paqLibres(q.prov).filter(o=>q.sel.has(pdKey(o))); if(!ocs.length) return;
+  const receptor=INI.receptor, ct=pdContactos(q.prov);
+  if(!q.epoch) q.epoch=serverNow().getTime(); // kept across retries: the same package is never written twice
+  const fecha=localDateStr(new Date(q.epoch)), id=`${hub}__paq__${fecha}__${q.epoch}`;
+  q.busy=true; renderInicio();
+  try{
+    const P=await paqLeer(hub);
+    if(!P.list.some(p=>p.id===id)){ // else an earlier try did get through
+      const ya=ocs.filter(o=>P.enHub.has(pdKey(o)) || P.ordenes.has(pdKey(o)));
+      if(ya.length){
+        toast(`${ya.map(o=>o.num_oc?'OC '+o.num_oc:'La orden').join(', ')}: ya se marcó o se recibió en otro equipo`, 4500);
+        if(INI.paq===q){ q.busy=false; q.epoch=null; ya.forEach(o=>q.sel.delete(pdKey(o))); if(INI.pd) INI.pd.paq=P; }
+        return;
+      }
+      let foto=null;
+      if(q.foto){ foto=`paqueteria/${hub}/${fecha}__${q.epoch}.jpg`; await sbUpload(foto, q.foto, 'image/jpeg'); }
+      await pgInsert('rec_events', [{ session_id:id, hub, area:pdArea(q.prov), fecha, tipo:'paqueteria', receptor, device_id:DEVICE_ID, ts:new Date(q.epoch).toISOString(),
+        detalle:{ uid:newUid(), accion:'llego', proveedor:q.prov, ocs:ocs.map(pdKey), num_oc:ocs.map(o=>o.num_oc).filter(Boolean), fechas_entrega:[...new Set(ocs.map(o=>o.fecha_entrega))].sort(),
+          foto, comercial:ct.comercial||'', comprador:ct.comprador||'' } }]);
+    }
+    toast(`✓ ${q.prov}: marcado en el hub, por revisar`);
+    if(INI.paq===q){ paqSoltar(); INI.paq={ prov:null }; INI.pdQ=''; INI.pdTodos=false; await paqRefrescar(hub); }
+  }catch(e){ toast(isNetErr(e)?'Sin conexión: no se marcó. Intenta de nuevo.':'No se pudo marcar ('+e.message+')', 4500); }
+  finally{ q.busy=false; if(screenActive('screen-inicio')) renderInicio(); }
+}
+async function paqRefrescar(hub){
+  let P=null; try{ P=await paqLeer(hub); }catch(_){}
+  if(INI.hub===hub && INI.pd && INI.pd.data) INI.pd.paq=P;
+}
+// To the normal reception of that supplier, with the package's OCs ticked
+function paqRevisar(id){
+  const P=paqDe(), p=P && P.list.find(x=>x.id===id); if(!p) return;
+  INI.paq=null; INI.pdQ=''; INI.pdTodos=false; pdPickProv(p.proveedor);
+  const mias=pdOrdenesDe(p.proveedor).filter(o=>p.ocs.includes(pdKey(o)) && !pdRecibida(o)).map(pdKey);
+  if(mias.length){ INI.ocSel=new Set(mias); renderInicio(); }
+  else if(p.estado==='pend') toast('La orden de este paquete ya no está en el archivo de compras: avisa a comercial', 5000);
+}
+async function paqQuitar(id){
+  const hub=INI.hub, P=paqDe(), p=P && P.list.find(x=>x.id===id); if(!p) return;
+  const v=await showModal({ title:`¿Quitar el paquete de ${p.proveedor}?`, html:`<p>${escapeHtml(paqOcsTxt(p))} · marcado ${paqCuando(p.ts)}${p.receptor?' por '+escapeHtml(p.receptor):''}.</p><p>Quítalo solo si se marcó por error: comercial dejará de verlo en el hub.</p>`,
+    buttons:[{ label:'Quitar', value:'si', kind:'danger' }], cancel:true });
+  if(v!=='si') return;
+  try{
+    await pgInsert('rec_events', [{ session_id:p.id, hub, area:pdArea(p.proveedor), fecha:p.fecha, tipo:'paqueteria', receptor:INI.receptor, device_id:DEVICE_ID, ts:serverNow().toISOString(), detalle:{ uid:newUid(), accion:'quitar' } }]);
+    toast('✓ Paquete quitado'); await paqRefrescar(hub); if(screenActive('screen-inicio')) renderInicio();
+  }catch(e){ toast(isNetErr(e)?'Sin conexión: no se quitó. Intenta de nuevo.':'No se pudo quitar ('+e.message+')', 4500); }
+}
+
+/* ── Calendario → «Paquetería» (Jose, 2026-12-23; view only, Admin and Comercial): one bar per package from the day it arrived to
+   the day it was reviewed (today while it waits). Yellow = in the hub, teal = revisada. Shown only on CH Guadalupe's calendar. ── */
+const PAQ_TAG={ pend:'<span class="tag orange pend">En el hub · por revisar</span>', abierta:'<span class="tag orange pend">En el hub · en revisión</span>', revisada:'<span class="tag green">Revisada</span>' };
+let _calPaq=[];
+function calVistaHtml(st, m){ // the switch, under the hub buttons
+  if(!paqHubOk(st.hub)) return '';
+  return `<div class="tabs" role="group" aria-label="Vista">${[['','Recepciones'],['paq','Paquetería']].map(([k,t])=>`<button class="choice ${(st.calVista||'')===k?'sel':''}" aria-pressed="${(st.calVista||'')===k}" onclick="VST('${m}').calVista='${k}';vRender('${m}')">${t}</button>`).join('')}</div>`;
+}
+async function calPaqueteria(el, m){
+  const st=VST(m), hub=st.hub, mes=st.calMes, today=todayStr();
+  const P=await paqLeer(hub);
+  if(VST(m)!==st || st.hub!==hub || st.calMes!==mes || st.calVista!=='paq') return; // changed while it loaded
+  const ini=mes+'-01', fin=ymdAdd(ymdAdd(ini,32).slice(0,7)+'-01',-1), gridIni=ymdAdd(ini,-ymdDow(ini)), gridFin=ymdAdd(fin,6-ymdDow(fin));
+  const L=_calPaq=P.list.slice().reverse(); // oldest arrival on the first lane
+  L.forEach(p=>{ p.desde=localDateStr(new Date(p.ts)); p.hasta=p.revisada?localDateStr(new Date(p.revisada)):today; if(p.hasta<p.desde) p.hasta=p.desde; });
+  let h=calHubsHtml(st, m)+calVistaHtml(st, m)+calNavHtml(st, m);
+  for(let w=gridIni; w<=gridFin; w=ymdAdd(w,7)){
+    const wEnd=ymdAdd(w,6), lanes=[];
+    h+=`<div class="cal-week">${calDiasHtml(w, mes, today)}`;
+    L.forEach((p,idx)=>{
+      if(p.hasta<w || p.desde>wEnd) return;
+      const a=p.desde<w?w:p.desde, b=p.hasta>wEnd?wEnd:p.hasta;
+      let l=lanes.findIndex(x=>x<a); if(l<0){ l=lanes.length; lanes.push(b); } else lanes[l]=b;
+      const tip=`${p.proveedor} · ${paqOcsTxt(p)} · llegó el ${fechaLarga(p.desde)} · ${p.revisada?'revisada el '+fechaLarga(p.hasta):p.estado==='abierta'?'en revisión':'por revisar'}`;
+      h+=`<button class="cal-bar pd ${p.revisada?'ok':'esp'}${a===p.desde?' s':''}${b===p.hasta?' e':''}" style="grid-row:${2+l};grid-column:${daysBetween(w,a)+1} / span ${daysBetween(a,b)+1}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" onclick="calPaqVer(${idx},'${m}')">${escapeHtml(p.proveedor)}</button>`;
+    });
+    h+=`</div>`;
+  }
+  const n=paqPend(P).length;
+  el.innerHTML=h+`<div class="cal-legend"><span><i class="cal-sw pd-esp"></i>en el hub, por revisar (${n})</span><span><i class="cal-sw pd-ok"></i>revisada</span></div>
+    <div class="muted" style="font-size:12px;margin:-4px 0 8px">Cada barra va del día que llegó al día que se revisó.</div>
+    <div id="cal-detalle"><div class="muted" style="font-size:13px">${L.length?'Toca una barra para ver el paquete.':'Todavía no hay paquetería marcada.'}</div></div>`;
+}
+function calPaqVer(i, m){
+  const p=_calPaq[i]; if(!p) return;
+  const gente=pdContactoLinea(p), sids=[...new Set(p.detalle.filter(x=>x.estado==='cerrada').map(x=>x.sid))];
+  vEl(m).querySelector('#cal-detalle').innerHTML=`<div class="adm-row"><b>${escapeHtml(p.proveedor)}</b> · ${escapeHtml(paqOcsTxt(p))} ${PAQ_TAG[p.estado]}
+    <div class="muted" style="font-size:13px">Llegó ${paqCuando(p.ts)}${p.receptor?' · '+escapeHtml(p.receptor):''}${p.revisada?` · revisada ${paqCuando(p.revisada)}`:paqEspera(p)}${!p.revisada&&p.cerradas?` · ${p.cerradas} de ${p.ocs.length} OC revisadas`:''}${p.foto?'':' · sin foto'}</div>
+    ${gente?`<div class="muted" style="font-size:13px">${gente}</div>`:''}
+    ${p.foto||sids.length?`<div class="btns">${sids.map((s,k)=>`<button class="btn btn-secondary" onclick="calPaqRecepcion(${facJs(s)},'${m}')">Ver recepción${sids.length>1?' '+(k+1):''}</button>`).join('')}${paqFotoBtn(p)}</div>`:''}</div>`;
+}
+async function calPaqRecepcion(sid, m){
+  try{
+    const e=(await pgSelect('rec_events', `session_id=eq.${encodeURIComponent(sid)}&tipo=eq.cerrar&select=*&order=id.desc&limit=1`))[0];
+    if(!e){ toast('No se encontró el cierre'); return; }
+    if(e.detalle && e.detalle.proveedor) PD_NAMES[e.area]=e.detalle.proveedor;
+    await openRecepcion(Object.assign({ ts:e.ts, fecha:e.fecha, hub:e.hub, area:e.area, receptor:e.receptor, session_id:sid }, e.detalle), m);
+  }catch(e){ toast(isNetErr(e)?'Sin conexión':'No se pudo abrir la recepción'); }
 }
 
 /* ── Recibir extras (§6.3): live contacts, re-read, other open orders of the same supplier ── */
@@ -6652,14 +6904,14 @@ function facPick(sid, cam){
   inp.dataset.sid=sid; inp.multiple=!cam; if(cam) inp.setAttribute('capture','environment'); else inp.removeAttribute('capture');
   inp.value=''; inp.click();
 }
-async function facReduce(file){
+async function facReduce(file, px=FAC_PX, q=FAC_Q){
   let src, w, h, url=null;
   try{ src=await createImageBitmap(file, { imageOrientation:'from-image' }); w=src.width; h=src.height; }
   catch(_){ url=URL.createObjectURL(file); src=await new Promise((ok,ko)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>ko(new Error('No se pudo abrir la foto')); im.src=url; }); w=src.naturalWidth; h=src.naturalHeight; }
-  const k=Math.min(1, FAC_PX/Math.max(w,h)), c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k);
+  const k=Math.min(1, px/Math.max(w,h)), c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   if(src.close) src.close(); if(url) URL.revokeObjectURL(url);
-  return await new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(new Error('No se pudo preparar la foto')), 'image/jpeg', FAC_Q));
+  return await new Promise((ok,ko)=>c.toBlob(b=>b?ok(b):ko(new Error('No se pudo preparar la foto')), 'image/jpeg', q));
 }
 async function facAddFiles(inp){
   const sid=inp.dataset.sid, f=FAC[sid]; if(!f) return;
@@ -7803,9 +8055,16 @@ let _admCal=[];
 function ymdAdd(ymd, n){ const d=new Date(Date.parse(ymd+'T12:00:00Z')+n*86400000); return d.toISOString().slice(0,10); }
 function ymdDow(ymd){ return (new Date(Date.parse(ymd+'T12:00:00Z')).getUTCDay()+6)%7; } // 0 = lunes
 function admCalMes(n, modo){ const st=VST(modo), [y,m]=st.calMes.split('-').map(Number), d=new Date(Date.UTC(y,m-1+n,1)); st.calMes=d.toISOString().slice(0,7); vRender(modo); }
+// Pieces shared with the Paquetería view (calPaqueteria)
+function calHubsHtml(st, m){ return `<div class="hub-btns" role="group" aria-label="Hub">${ADM_HUBS().map(x=>`<button class="${st.hub===x.slug?'sel':''}" aria-pressed="${st.hub===x.slug}" onclick="VST('${m}').hub='${x.slug}';vRender('${m}')">${escapeHtml(x.name.replace(/^MH /,''))}</button>`).join('')}</div>`; }
+function calNavHtml(st, m){ return `<div class="cal-nav"><button onclick="admCalMes(-1,'${m}')" aria-label="Mes anterior">‹</button><b>${MESES[Number(st.calMes.slice(5))-1]} ${st.calMes.slice(0,4)}</b><button onclick="admCalMes(1,'${m}')" aria-label="Mes siguiente">›</button></div>
+    <div class="cal-dow">${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<div>${d}</div>`).join('')}</div>`; }
+function calDiasHtml(w, mes, today){ let h=''; for(let i=0;i<7;i++){ const d=ymdAdd(w,i);
+  h+=`<div class="cal-day${d.slice(0,7)!==mes?' out':''}${d>today?' fut':''}${d===today?' today':''}" style="grid-column:${i+1}"><span>${Number(d.slice(8))}</span></div>`; } return h; }
 async function admCalendario(el, m='admin'){
   const st=VST(m);
   const today=todayStr(); if(!st.calMes) st.calMes=today.slice(0,7);
+  if(st.calVista==='paq' && paqHubOk(st.hub)) return calPaqueteria(el, m);
   const ini=st.calMes+'-01', fin=ymdAdd(ymdAdd(ini,32).slice(0,7)+'-01',-1);
   const gridIni=ymdAdd(ini,-ymdDow(ini)), gridFin=ymdAdd(fin,6-ymdDow(fin));
   // a session that opened up to 14 days before the grid can still reach into it
@@ -7852,14 +8111,10 @@ async function admCalendario(el, m='admin'){
   const soloPd=(HUBS.find(h=>h.slug===st.hub)||{}).soloPd; // CH Guadalupe: suppliers only, no Abarrotes/Carnes rows
   const grupos=GRUPOS.filter(a=>a.id==='pd' ? (soloPd || ses.some(r=>grp(r)==='pd')) : !soloPd);
   const diasMes=Math.max(0, daysBetween(ini, today<fin?today:fin)+1);
-  let h=`<div class="hub-btns" role="group" aria-label="Hub">${ADM_HUBS().map(x=>`<button class="${st.hub===x.slug?'sel':''}" aria-pressed="${st.hub===x.slug}" onclick="VST('${m}').hub='${x.slug}';vRender('${m}')">${escapeHtml(x.name.replace(/^MH /,''))}</button>`).join('')}</div>
-    <div class="cal-nav"><button onclick="admCalMes(-1,'${m}')" aria-label="Mes anterior">‹</button><b>${MESES[Number(st.calMes.slice(5))-1]} ${st.calMes.slice(0,4)}</b><button onclick="admCalMes(1,'${m}')" aria-label="Mes siguiente">›</button></div>
-    <div class="cal-dow">${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<div>${d}</div>`).join('')}</div>`;
+  let h=calHubsHtml(st, m)+calVistaHtml(st, m)+calNavHtml(st, m);
   for(let w=gridIni; w<=gridFin; w=ymdAdd(w,7)){
     const wEnd=ymdAdd(w,6);
-    h+=`<div class="cal-week">`;
-    for(let i=0;i<7;i++){ const d=ymdAdd(w,i);
-      h+=`<div class="cal-day${d.slice(0,7)!==st.calMes?' out':''}${d>today?' fut':''}${d===today?' today':''}" style="grid-column:${i+1}"><span>${Number(d.slice(8))}</span></div>`; }
+    h+=`<div class="cal-week">`+calDiasHtml(w, st.calMes, today);
     // lanes: Abarrotes first, then Carnes; overlapping receptions of the same área take another lane
     let row=2;
     grupos.forEach(a=>{
@@ -9054,6 +9309,25 @@ function demoGenerar(){
       'Cierra una reposición con algo de menos: al escanear otra vez el formato solo queda lo que falta; la recepción original dice «n de m repuestos»',
       'El formato de devolución (Recepciones de proveedor cerradas → Yogures Prueba) trae el código FDR arriba de la tabla');
   }
+  /* ── Paquetería: two packages at CH Guadalupe, planted once (DEMO.st.paqPlantado): one still waiting, one already reviewed ── */
+  const paqEspera=[];
+  {
+    const T=DEMO.st.tables, hub='ch-guadalupe', o=ordenes.find(x=>x.proveedor==='Abarrotes Prueba'), rp=T.rec_events.find(e=>e.tipo==='cerrar' && e.area===pdArea('Yogures Prueba'));
+    if(!DEMO.st.paqPlantado){
+      const pon=(prov, ocs, num, fechas, dias, h)=>{ const f=addDaysStr(hoy,-dias), ts=f+'T'+h+':00.000Z', ep=Date.parse(ts);
+        const c=document.createElement('canvas'); c.width=640; c.height=400; const x=c.getContext('2d'); x.fillStyle='#e8e8e8'; x.fillRect(0,0,640,400); x.fillStyle='#b98b56'; x.fillRect(220,170,200,150); x.fillStyle='#222'; x.font='bold 26px sans-serif'; x.fillText('Rack de paquetería · '+prov, 30, 60);
+        const foto=`paqueteria/${hub}/${f}__${ep}.jpg`; DEMO.st.files[foto]={ text:c.toDataURL('image/jpeg', .7), type:'image/jpeg', t:ts };
+        T.rec_events.push({ id:DEMO.st.nextId++, session_id:`${hub}__paq__${f}__${ep}`, hub, area:pdArea(prov), fecha:f, tipo:'paqueteria', receptor:'Prueba', device_id:'demo', ts,
+          detalle:{ uid:'demo-paq-'+ep, accion:'llego', proveedor:prov, ocs, num_oc:num, fechas_entrega:fechas, foto, comercial:'Ana Prueba', comprador:'Luis Prueba' } }); };
+      pon(o.proveedor, [pdKey(o)], o.num_oc?[o.num_oc]:[], [o.fecha_entrega], 2, '18:00');
+      if(rp) pon('Yogures Prueba', rp.detalle.ocs, rp.detalle.num_oc, rp.detalle.fechas_entrega, 3, '18:30');
+      DEMO.st.paqPlantado=true; DEMO_SAVE();
+    }
+    paqEspera.push('Inicio → Proveedor directo → CH Guadalupe → tu nombre: botón «Paquetería · 1 por revisar». En los otros hubs no aparece',
+      `Ahí, ${o.proveedor}${o.num_oc?' OC '+o.num_oc:''} lleva 2 días con foto. «Revisar» abre su recepción normal con esa OC marcada`,
+      'Busca otro proveedor, toma una foto y «Marcar como en el hub»: pasa a la lista y ya no sale en la búsqueda',
+      'Comercial → Calendario → CH Guadalupe → «Paquetería»: Abarrotes Prueba en amarillo (llegó hace 2 días, sigue hasta hoy) y Yogures Prueba en verde. Al cerrar la recepción de un paquete su barra pasa a verde');
+  }
   /* ── Códigos → SKU proveedor (comercial-plan §3b): a «Sin coincidencia» CSV as Invoice Reader downloads it, planted once ── */
   const spvEspera=[]; let spvFilas=null;
   {
@@ -9100,7 +9374,7 @@ function demoGenerar(){
       '«Descargar múltiples órdenes» → Hoy → «Seleccionar todas»: 3 (ya con una capturada, las pendientes salen marcadas); la reposición no se puede elegir. El CSV trae 1 encabezado y 6 renglones',
       'Buscar «jugos» + Ayer: 1 orden');
   }
-  DEMO.data={ ent, capEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Granolas Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
+  DEMO.data={ ent, capEspera, paqEspera, picks:ent.ab.picks, invoices, codigosEspera, entradasEspera, spvEspera, spvFilas, rpEspera, bridge:{ ordenes, catalogo, contactos, proveedores:['Abarrotes Prueba','Bimbo','Cafés Prueba','Granolas Prueba','Lácteos Prueba','Mission Foods','Refrescos Prueba','Proveedor Sin Orden'], avisos:[] } };
   DEMO._ready();
 }
 // The order bridge (proveedor/apps-script.gs) answers {leido, ordenes, contactos, proveedores, catalogo, avisos}
@@ -9234,6 +9508,7 @@ function demoRender(){
       <button class="btn btn-secondary btn-block" style="margin:6px 0" ${(DEMO.st.spvFijos||[]).includes('Arca Continental|796')?'disabled':''} onclick="DEMO.st.spvFijos=(DEMO.st.spvFijos||[]).concat('Arca Continental|796');DEMO_SAVE();for(const m of ['admin','comercial']){ const st=VST(m); if(st) st.spvApi=undefined; }demoRender()">Invoice Reader ya reconoce Arca 796</button>
       <div class="demo-sec">Calendario · entradas en el sistema</div><ul class="demo-espera">${(DEMO.data.entradasEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Captura</div><ul class="demo-espera">${(DEMO.data.capEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
+      <div class="demo-sec">Paquetería</div><ul class="demo-espera">${(DEMO.data.paqEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>
       <div class="demo-sec">Reposiciones</div>${DEMO.st.rpPlantado?`<div>${demoC128(DEMO.st.rpPlantado.code)}</div><button class="btn btn-secondary btn-block" style="margin:6px 0" onclick="demoCerrar();processScan('${DEMO.st.rpPlantado.code}','camara')">Escanear el formato (en Inicio → Reposición)</button>`:''}<ul class="demo-espera">${(DEMO.data.rpEspera||[]).map(s=>`<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
   } else if(DUI.tab==='archivos'){
     for(const k of ['ab','ca']){ const e=E[k];
