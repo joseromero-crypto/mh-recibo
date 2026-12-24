@@ -564,6 +564,7 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   optional photo of where it was left → «Marcar como en el hub». Below, «En el hub, por revisar»: Revisar (→ the normal supplier panel
   with those OCs ticked) / Ver dónde está / Quitar (marked by mistake).
 - **The search shows every pending OC** (Jose, 2026-12-23: leave it so; there's no defined list of paquetería suppliers and nothing on the OC says it).
+- «Reposición» and «Paquetería» sit below the search, «Ver OC programadas» and «Otro proveedor», under «¿Es otra cosa?» (Jose, 2026-12-23: add-ons, not the main flow).
 - Marking receives nothing. «Revisada» is never marked by hand: it's the normal reception of the same pdKey being closed
   (`paqArmar` in `/* PAQ-PURE */`, `node tests/paqueteria.test.mjs`); reabrir / borrar put it back.
 - `rec_events` tipo **`paqueteria`**, own session_id `{hub}__paq__{fecha}__{epochMs}`, área `pd-{prov}`: `{accion:'llego', proveedor, ocs, num_oc,
