@@ -437,4 +437,15 @@ test('«¿Llegaron n piezas?» Sí: a line read as cases goes back to the invoic
   assert.equal(facEnPiezas(ini.lineas[1], 8), ini.lineas[1]);                 // never read as cases
 });
 
+test('invoice row with no code in common: exact name of one OC line (Zapopan Mojica 2026-12-10)', () => {
+  const l = { sku_key: 'name:cajeta clasica mojica 500g', barcode: '', producto: 'Cajeta clásica Mojica 500g', kgpz: 'Pz', esperado: 2 };
+  const R = o => Object.assign({ sourceRow: 1, matchKeys: ['CM5'], piezas: 2, confident: true, quantityOk: true, productName: 'Cajeta clásica Mojica 500g ', printedCodes: [], candidates: [] }, o);
+  const c = (lines, r, picks) => facComparar({ lines, todas: [{ sku_key: l.sku_key, pedido: 2, recibido: 2 }], rows: [r], picks });
+  const ok = c([l], R()); assert.deepEqual([ok.lineas.length, ok.no_solicitados.length, ok.limpia], [1, 0, true]);
+  assert.equal(c([l], R({ productName: 'Cajeta clásica Mojica 300g' })).no_solicitados.length, 1);   // another size: no
+  assert.equal(c([l], R({ confident: false })).no_identificados.length, 1);                          // not sure: asked as before
+  assert.equal(c([l], R(), { 1: 'no_oc' }).no_solicitados.length, 1);                                // the receptor's answer wins
+  assert.equal(c([l, { ...l, sku_key: '99', barcode: '99' }], R()).no_solicitados.length, 1);        // two lines: nobody knows
+});
+
 console.log(`${n} tests passed`);

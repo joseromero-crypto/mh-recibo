@@ -853,6 +853,20 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   by barcode. 7,747 of 7,747 December lines resolve. Received product without SKU → blank + toast (`skuAviso`), never a guess. SKU
   Proveedor = Masterview's for the hub's city through the RPC `rec_sku_proveedor` (`sql/sku-proveedor.sql`, installed 2026-12-22; returns only
   sku → sku_proveedor), else the OC's `sku_marca` (blank on ~20 % of lines). Modo prueba has no RPC: only the OC's.
+- **One row per SKU in every downloaded report (2026-12-29, Jose: a repeated SKU makes Retool's upload fail; 38 products in 27 of 1,020
+  receptions).** `reporteUnaFila` (`/* REPORTE-PURE */`, `node tests/reporte.test.mjs`) runs in `reporteCsvSku`, supplier, CH and
+  parcial, so old reports come out fixed too; stored files keep every row (readers skip «Facturado sin pedir»). Key = SKU Calii, else exact
+  name. Kept row: ordered line (received first) > scanned > billed; quantities add up, the other barcode goes to Notas («También con
+  código …»). Retool's id is SKU + OC: the same SKU in two different orders is fine, twice in one OC fails.
+  **A reception of 2+ OCs → one row per SKU per OC, never «C1, C2» in one cell** (`reportePorOc`, download only; the stored report stays
+  joined). `pdBuildEnvio` keeps `por_oc [{oc, n}]` on each line (only with 2+ OCs). Nobody says which OC a piece came for: the earliest
+  delivery is completed first, what's above everything ordered stays on the last OC; products not ordered go on the first one.
+  Receptions started before this have no `por_oc` → still joined, with a warning not to upload it (`juntas`, `skuAviso`).
+  Modo prueba: «Abarrotes Prueba» with both OCs ticked. Causes fixed at the source: a scan or name pick of
+  the same SKU under another barcode opens its line (`lineaMismoSku`; only when exactly one line has that SKU; Guadalupe Arca 17 Dec: Coca
+  vidrio 235ml, 24 «No llegó» while its other code was «No solicitado»); an invoice row sure of its product with no code in common
+  links to the one OC line with that exact name (`facComparar`, `facNombreClave`; lines without barcode, Mojica at Zapopan).
+  Modo prueba: «Refrescos Prueba» line 3 (scanned as 7501055354672), «Cafés Prueba» line 6 (no code on the OC).
 - Judgement calls: upload warnings (§5.2) are inline buttons, not modals; Corregir is inline; Sin código /
   Pendientes / Canastas / Revisar ahora are dismissable sheets; scans shorter than 4 chars are ignored; a scanner
   burst (≥8 digits) in the quantity field becomes a new scan; without a file an unknown code can be registered as
