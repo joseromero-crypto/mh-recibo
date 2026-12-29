@@ -722,6 +722,13 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - Marcar en verde from Admin: event `entrada` with `fuente:'registro'` (also on «sin entrada»), ignored by Comercial;
   Comercial's greens do count in Admin. The file is read once: a fix made in Retool on a past date (not a new entrada) needs the manual green.
 - Modo prueba: «Panadería Prueba» (Contry) = the same-barcode case, `DEMO.st.tables.rec_registro`.
+- **CSV or by hand (2026-12-29, Jose):** hubs must upload the reception CSV to Retool since 22 Dec. «Registro de recepción» tells: a CSV upload leaves
+  the receiver's name or position + the OC on each line, typing leaves a user and no OC (a later edit replaces both on that line). inventario-conf's
+  7:30 task downloads it after the inventory (`scripts/registros.mjs recepcion`, which proves hub and day) and sends only the rows with an entrada to
+  the Edge Function `rec-recepcion` (`x-ingest-secret`, verify_jwt off) → `rec_recepcion` (`sql/recepcion.sql`, hub + day, anon SELECT only,
+  **users without @calii.com**). `regVia` (REGISTRO-PURE, `node tests/recepcion.test.mjs`): csv | mixta (CSV, some lines edited later) | mano (≥ half of the
+  received lines typed). Admin → Calendario only: a line in the bar detail (`entViaHtml`) and «Cómo se capturó · CSV o a mano» per hub under the
+  list (`entViasHtml`, same dates). Read once, the next morning: an order entered later says «no se encontró». Live since 2026-12-29.
 
 ## Modo prueba (2026-11-18)
 - `?demo={semilla}` runs the whole app unchanged on fake data; Admin → **Modo prueba** opens it in a new tab (no PIN

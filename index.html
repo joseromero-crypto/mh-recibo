@@ -699,10 +699,10 @@ const DEMO=(()=>{
   const seed=m[1], key='mr_demo_'+seed;
   let ss=null; try{ ss=window.sessionStorage; }catch(_){}
   let st=null; try{ st=JSON.parse(ss&&ss.getItem(key)||'null'); }catch(_){}
-  if(!st || st.v!==1) st={ v:1, nextId:1, tables:{ rec_events:[], rec_alert_config:[], rec_alerts:[], rec_codigos_fix:[], rec_pd_entradas:[], rec_registro:[] }, files:{}, ls:{}, hechos:{} };
+  if(!st || st.v!==1) st={ v:1, nextId:1, tables:{ rec_events:[], rec_alert_config:[], rec_alerts:[], rec_codigos_fix:[], rec_pd_entradas:[], rec_registro:[], rec_recepcion:[] }, files:{}, ls:{}, hechos:{} };
   if(!st.tables.rec_codigos_fix) st.tables.rec_codigos_fix=[]; // state saved before Comercial → Códigos
   if(!st.tables.rec_pd_entradas) st.tables.rec_pd_entradas=[]; // … and before Calendario → entradas
-  for(const t of ['sh_eventos','sh_posiciones','rec_registro']) if(!st.tables[t]) st.tables[t]=[]; // Acomodo's feed to Sorting Hub (acomodo-plan §2)
+  for(const t of ['sh_eventos','sh_posiciones','rec_registro','rec_recepcion']) if(!st.tables[t]) st.tables[t]=[]; // Acomodo's feed to Sorting Hub (acomodo-plan §2)
   // localStorage → memory. Methods live on the prototype so Object.keys(localStorage) lists only the items, as on a real Storage.
   function MemStorage(){}
   MemStorage.prototype.getItem=function(k){ return Object.prototype.hasOwnProperty.call(this,k)?this[k]:null; };
@@ -8059,6 +8059,32 @@ function regRevisar(sesiones, dias){
   }
   return out;
 }
+/* How the order was entered in Retool (Jose, 2026-12-29): «Registro de recepción» leaves the receiver's name or position on the
+   lines of a CSV upload (and the OC), and the user on the ones typed by hand (no OC). A later edit replaces both on that line.
+   filas: rec_recepcion's rows of the days the order can be on, [producto, codigo, sku, q, kgpz, ts, por, via, oc, envio] + fecha.
+   → { via:'csv'|'mano'|'mixta', n, csv, mano, por:[[usuario, n]], hora } or null when nothing of it is found.
+     csv = uploaded · mixta = uploaded, some lines edited by a user later · mano = no line of it came in a CSV. */
+function regVia(c, filas){
+  if(!c || !Array.isArray(c.lineas_todas)) return null;
+  const ocs=new Set((c.num_oc||[]).map(o=>String(o).trim().toUpperCase()).filter(Boolean)), prov=(filas||[]).filter(f=>!f[9]);
+  const deCsv=f=>ocs.size>0 && String(f[8]||'').split(/[,;\s]+/).some(o=>ocs.has(o.toUpperCase()));
+  const N=new Map(), K=new Map();
+  for(const f of prov){ if(f[7]!=='mano') continue; const n=entNombre(f[0]), k=entCodigo(f[1]); (N.get(n)||N.set(n,[]).get(n)).push(f); if(k) (K.get(k)||K.set(k,[]).get(k)).push(f); }
+  const suyas=prov.filter(f=>f[7]==='csv' && deCsv(f)), yaCsv=new Set(suyas.map(f=>entNombre(f[0]))), mano=[];
+  for(const l of c.lineas_todas){
+    const rec=Number(l.recibido)||0; if(l.no_solicitado || !rec) continue;
+    const sk=String(l.sku_key||''), k=/^name:/.test(sk)?'':entCodigo(sk);
+    const xs=N.get(entNombre(l.producto)) || (K.get(k)||[]).filter(f=>regParecido(f[0], l.producto)>0);
+    // several days of the same product: the one with this amount
+    if(yaCsv.has(entNombre(l.producto))) continue;
+    const f=xs.find(x=>Math.abs(x[3]-rec)<=regTol(l.kgpz||'Pz', rec)) || (suyas.length ? xs[0] : null); if(f && !mano.includes(f)) mano.push(f);
+  }
+  // typed: at least half of what was received has to be there, or it could be another order's products
+  if(!suyas.length && mano.length<Math.max(1, c.lineas_todas.filter(l=>!l.no_solicitado && Number(l.recibido)>0).length/2)) return null;
+  const por=new Map(); for(const f of mano) por.set(f[6], (por.get(f[6])||0)+1);
+  const ts=(suyas.length?suyas:mano).map(f=>f[5]).sort();
+  return { via:!suyas.length?'mano':mano.length?'mixta':'csv', n:suyas.length+mano.length, csv:suyas.length, mano:mano.length, por:[...por].sort((a,b)=>b[1]-a[1]), receptor:suyas.length?suyas[0][6]:'', hora:ts[0]||'' };
+}
 /* REGISTRO-PURE:END */
 
 /* ── Entradas en el sistema (comercial-plan §1, phase 4): rec_pd_entradas (one row per hub, written hourly by the Apps Script
@@ -8094,7 +8120,7 @@ function entDe(info){
    ~07:30 for the day before). regLoad reads the days needed; regSync asks the function, once per opened tab, to copy what is
    missing and repaints. No table, a hub without files (CH Guadalupe) or a reception before REG_DESDE → «Resumen» as before. */
 const REG_DESDE=DEMO?'2026-12-01':'2026-12-22'; // first day checked this way (Jose: nothing older)
-const REG={ dias:{}, hasta:{}, q:{}, sinTabla:false, sync:false, res:{} };
+const REG={ dias:{}, hasta:{}, q:{}, sinTabla:false, sync:false, res:{}, rec:{} };
 async function regLoad(hub, desde, hasta){
   if(desde<REG_DESDE) desde=REG_DESDE;
   const k=`${hub||''}|${desde}|${hasta}`; if(Date.now()-(REG.q[k]||0)<ENT_CACHE_MS) return;
@@ -8102,6 +8128,8 @@ async function regLoad(hub, desde, hasta){
   try{
     if(desde<=hasta) for(const r of await pgSelectAll('rec_registro', `${h}fecha=gte.${desde}&fecha=lte.${hasta}&select=hub,fecha,data&order=hub.asc,fecha.asc`)) (REG.dias[r.hub]=REG.dias[r.hub]||{})[r.fecha]=(r.data&&r.data.filas)||[];
     REG.hasta={}; for(const r of await pgSelectAll('rec_registro', `fecha=gte.${ymdAdd(todayStr(),-45)}&select=hub,fecha&order=fecha.asc,hub.asc`)) REG.hasta[r.hub]=r.fecha;
+    // How it was entered (CSV or by hand): extra information, never stops the check
+    try{ if(desde<=hasta) for(const r of await pgSelectAll('rec_recepcion', `${h}fecha=gte.${desde}&fecha=lte.${hasta}&select=hub,fecha,data&order=hub.asc,fecha.asc`)) (REG.rec[r.hub]=REG.rec[r.hub]||{})[r.fecha]=(r.data&&r.data.filas)||[]; }catch(_){}
     REG.sinTabla=false; REG.q[k]=Date.now();
   }catch(e){ if(isNetErr(e)) throw e; REG.sinTabla=true; }
 }
@@ -8131,6 +8159,8 @@ function entTodas(cs, m){
       const e=res.get(c.session_id); if(!e) continue;
       Object.assign(e, { registro:true, sid:c.session_id, ocs:c.num_oc||[], faltan:[], cierre:localDateStr(new Date(c.ts)) });
       ENT.info[c.session_id]=c; REG.res[c.session_id]=e;
+      const rd=REG.rec[hub]||{}, ds=Object.keys(rd).filter(d=>d>=c.fecha && d<=[e.dia||'', e.cierre].sort().pop());
+      e.via=regVia(c, ds.flatMap(d=>rd[d])); e.viaLeida=ds.length>0;
       const k=ENT.okReg[c.session_id] || ENT.ok[c.session_id];
       if(k && k.ok && (e.estado==='rojo' || e.estado==='amarillo')) Object.assign(e, { estado:'verde', manual:k });
       out.set(c.session_id, e);
@@ -8174,6 +8204,14 @@ function entDifsHtml(e){
   return (e.doble?`<div class="note" style="margin-top:6px"><b>Parece capturada dos veces</b>: el sistema tiene el doble de lo recibido.</div>`:'')+g('sin_entrada','Recibido sin entrada','Llegó y está en la app, pero el sistema tiene menos: inventario que no está en el sistema.')
     +g('sin_recibir','Entrada sin recibir','El sistema tiene más de lo que se recibió: entrada (y quizá pago) de algo que no llegó.');
 }
+/* «Subida por CSV» / «Capturada a mano por aux.turno.sn»: Admin only, from Registro de recepción (rec_recepcion) */
+function entViaTxt(e){
+  const v=e && e.registro && e.via; if(!v) return '';
+  const quien=v.por.map(([u, n])=>`${u||'sin usuario'}${v.por.length>1?` (${n})`:''}`).join(', '), h=(/T(\d\d:\d\d)/.exec(v.hora)||[])[1], f=v.hora?`${pvFechaCorta(v.hora.slice(0,10))}, ${h}`:'';
+  if(v.via==='mano') return `Capturada a mano por ${quien}${f?' · '+f:''}`;
+  return `Subida por CSV${f?' · '+f:''}`+(v.via==='mixta'?` · ${v.mano} producto${v.mano===1?'':'s'} capturado${v.mano===1?'':'s'} a mano después por ${quien}`:'');
+}
+function entViaHtml(e){ const t=entViaTxt(e); return t?`<div style="font-size:13px;margin-top:4px${e.via.via==='mano'?';font-weight:700':''}">${escapeHtml(t)}</div>`:e && e.registro && e.viaLeida && (e.estado==='verde'||e.estado==='rojo')?'<div class="muted" style="font-size:12px;margin-top:4px">CSV o a mano: no se encontró en Registro de recepción</div>':''; }
 // One line for the bar detail / the morning list
 function entEstadoHtml(e){
   if(!e) return '';
@@ -8211,9 +8249,10 @@ async function entMananaHtml(m){
   if(ENT.sinTabla && !regHay(m)) return `<div class="note">Revisión de entradas en el sistema: falta correr <b>sql/pd-entradas.sql</b> en Supabase y activar la lectura de «Resumen» en el Apps Script.</div>`;
   const st=VST(m), R=entRangoDe(st), hoy=todayStr(), dias=daysBetween(R.desde, hoy)+1;
   if(!ENT.cerradas || ENT.dias<dias || Date.now()-ENT.tc>ENT_CACHE_MS){ ENT.cerradas=(await listCerradas(null, 'pd', dias)).filter(c=>!c.parcial && (c.hub!=='test-hub' || IS_LOCAL)); ENT.tc=Date.now(); ENT.dias=dias; }
-  const por=new Map(), estados=entTodas(ENT.cerradas.filter(c=>c.fecha>=R.desde), m); // up to today: a later reception keeps what is its own
+  const vias=new Map(), por=new Map(), estados=entTodas(ENT.cerradas.filter(c=>c.fecha>=R.desde), m); // up to today: a later reception keeps what is its own
   for(const c of ENT.cerradas){
     const e=estados.get(c.session_id); if(!e || c.fecha<R.desde || c.fecha>R.hasta) continue;
+    if(e.registro && e.via){ if(!vias.has(c.hub)) vias.set(c.hub, []); vias.get(c.hub).push({ c, e }); }
     const esp=e.estado==='amarillo' || e.estado==='sin_oc', mal=e.estado==='rojo';
     if(!esp && !mal) continue;
     if(!por.has(c.hub)) por.set(c.hub, { esp:[], mal:[] });
@@ -8223,12 +8262,21 @@ async function entMananaHtml(m){
   const M=`'${m}'`, head=`<div class="section-title" style="margin-top:18px">Entradas en el sistema · todos los hubs</div>
     <div class="adm-field pv-fechas" style="margin:0 0 6px"><span>Recibidas del</span><input type="date" value="${R.desde}" min="${entMin(st)}" max="${hoy}" onchange="entRango('desde',this.value,${M})" aria-label="Desde"><span>al</span><input type="date" value="${R.hasta}" min="${entMin(st)}" max="${hoy}" onchange="entRango('hasta',this.value,${M})" aria-label="Hasta"></div>
     <div class="muted" style="font-size:12px;margin-bottom:8px">Recepciones de proveedor contra ${regHay(m)?'el Registro de inventario (por producto y cantidad)':'«Resumen» de compras'}; el mensaje para el hub usa estas fechas. Se revisa desde el ${fechaLarga(entMin(st))}. ${escapeHtml(regHay(m)?regLeido():entRevisado())}</div>`;
-  if(!ENT.manana.length) return head+`<div class="warn-box ok">${regHay(m)?'En estas fechas no hay entradas pendientes ni con diferencias en los registros que ya llegaron.':'En estas fechas todo lo recibido de proveedores ya tiene entrada en el sistema.'}</div>`;
+  const viasH=entViasHtml(vias);
+  if(!ENT.manana.length) return head+`<div class="warn-box ok">${regHay(m)?'En estas fechas no hay entradas pendientes ni con diferencias en los registros que ya llegaron.':'En estas fechas todo lo recibido de proveedores ya tiene entrada en el sistema.'}</div>`+viasH;
   const prov=c=>escapeHtml(c.proveedor||areaName(c.area)), oc=c=>(c.num_oc||[]).length?' · OC '+c.num_oc.map(escapeHtml).join(', '):'';
   return head+ENT.manana.map(([hub, g], hi)=>`<div class="adm-row ent-hub"><b>${escapeHtml(hubName(hub))}</b>
     ${g.esp.length?`<div class="ent-sec">Por dar entrada · ${g.esp.length}</div>`+g.esp.slice().sort((a,b)=>a.c.fecha.localeCompare(b.c.fecha)).map(({c,e})=>`<div class="ent-item">${prov(c)}${oc(c)} · recibido ${escapeHtml(pvFechaCorta(c.fecha))} · ${c.fecha===hoy?'hoy':`hace ${daysBetween(c.fecha, hoy)} día${daysBetween(c.fecha, hoy)===1?'':'s'}`}${e.estado==='sin_oc'?' · sin número de OC':''}</div>${e.registro?entManualHtml(e, m):''}`).join(''):''}
     ${g.mal.length?`<div class="ent-sec">Entrada con diferencias · ${g.mal.length}</div>`+g.mal.map(({c,e})=>`<details class="ent-det"><summary>${prov(c)}${oc(c)} · ${escapeHtml(pvFechaCorta(c.fecha))} · ${e.difs.length} producto${e.difs.length===1?'':'s'}${e.doble?' · capturada dos veces':''}</summary>${entDifsHtml(e)}${entManualHtml(e, m)}</details>`).join(''):''}
-    <button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="entCopiar(${hi})">Copiar mensaje para el hub</button></div>`).join('');
+    <button class="btn btn-secondary btn-block" style="margin-top:8px" onclick="entCopiar(${hi})">Copiar mensaje para el hub</button></div>`).join('')+viasH;
+}
+// Per hub: orders uploaded by CSV of the ones found in Registro de recepción, and the ones typed (who, when)
+function entViasHtml(vias){
+  if(!vias.size) return '';
+  const hs=[...vias].map(([hub, xs])=>({ hub, n:xs.length, mano:xs.filter(x=>x.e.via.via==='mano') })).sort((a,b)=>b.mano.length/b.n-a.mano.length/a.n || hubName(a.hub).localeCompare(hubName(b.hub)));
+  return `<div class="section-title" style="margin-top:18px">Cómo se capturó · CSV o a mano</div>
+    <div class="muted" style="font-size:12px;margin-bottom:8px">Recepciones de proveedor encontradas en Registro de recepción, en las mismas fechas. Nombre o puesto = CSV; usuario = a mano.</div>`
+    +hs.map(h=>`<div class="adm-row"><b>${escapeHtml(hubName(h.hub))}</b> · ${h.n-h.mano.length} de ${h.n} por CSV${h.mano.map(({c,e})=>`<div class="ent-item">${escapeHtml(c.proveedor||areaName(c.area))}${(c.num_oc||[]).length?' · OC '+c.num_oc.map(escapeHtml).join(', '):''} · ${escapeHtml(entViaTxt(e).replace(/^Capturada a/, 'a'))}</div>`).join('')}</div>`).join('');
 }
 async function entCopiar(i){
   const x=ENT.manana && ENT.manana[i]; if(!x) return; x.m=ENT.manana.m;
@@ -8354,7 +8402,7 @@ function admCalVer(i, m='admin'){
   vEl(m).querySelector('#cal-detalle').innerHTML=`<div class="adm-row"><b>${escapeHtml(hubName(r.hub))} · ${areaName(r.area)}</b> — ${c?`<span class="tag green">✓ cerrada ${fechaLarga(r.hasta)}, ${localHM(new Date(c.ts))}</span>`:`<span class="tag orange">sin cerrar</span>`}${r.parciales?` <span class="tag orange">${r.parciales} entrega${r.parciales===1?'':'s'} parcial${r.parciales===1?'':'es'}</span>`:''}
     <div class="muted" style="font-size:12px">${isPdArea(r.area)?'Proveedor directo · entrega del':'Envío del'} ${fechaLarga(r.desde)} · ${escapeHtml([...r.receptores].join(', ')||'—')}${c?` · ${c.lineas||0} productos · ${c.diferencias||0} con diferencia`:''}</div>
     ${r.aco?`<div style="font-size:13px;margin-top:6px">${acoTxt(r.aco, true)}</div>`:''}
-    ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
+    ${r.ent?`<div style="margin-top:6px">${entEstadoHtml(r.ent)}</div>${entViaHtml(r.ent)}${r.ent.estado==='rojo'?entDifsHtml(r.ent):''}${entManualHtml(r.ent, m)}`:''}
     ${c?'':`<div class="muted" style="font-size:12px;margin-top:4px" id="cal-avance">Cargando avance…</div>`}
     ${(c||r.partes.length)?`<div class="btns">${c?`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].cerrada,'${m}')">Ver</button>`:''}${c&&isPdArea(r.area)?`${calDocsBtns(r, i)}`:''}${r.partes.map((p,j)=>`<button class="btn btn-secondary" onclick="openRecepcion(_admCal[${i}].partes[${j}],'${m}')">Entrega parcial ${p.entrega||j+1}</button>`).join('')}</div>`:''}
     ${!c&&m==='admin'?`<div class="btns"><button class="btn btn-danger" id="cal-borrar" onclick="admCalBorrar(${i})">Borrar recepción</button></div>`:''}</div>`;
@@ -9475,12 +9523,16 @@ function demoGenerar(){
       reg(1, casos[1].ls.map((x,i)=>fila(x, i===0?7:i===3?3:x.rec, i)));
       reg(2, [fila(casos[2].ls[0], casos[2].ls[0].rec, 0, { n:'Gelato de otra marca 500ml' })]);
       reg(3, casos[3].ls.map((x,i)=>fila(x, x.rec, i)));
+      // How each was entered: Cremería by CSV with one line edited later · Botanas by hand · the others aren't in the file
+      const recep=(ci, f)=>T.rec_recepcion.push({ hub:casos[ci].hub, fecha:addDaysStr(hoy,-casos[ci].dias), data:{ filas:casos[ci].ls.map((x,i)=>{ const [por, via]=f(i); return [x.p.producto, x.p.code, 'PRU'+i, x.rec, 'Pz', `${addDaysStr(hoy,-casos[ci].dias)}T12:30:00.0${i}0-06:00`, por, via, via==='csv'?casos[ci].oc||'':'', 0]; }) }, leido:serverNow().toISOString() });
+      recep(0, i=>i===0?['aux.prueba','mano']:['Aux Prueba','csv']); recep(1, ()=>['aux.prueba','mano']);
       DEMO.st.entPlantado=true; DEMO_SAVE();
     }
     entradasEspera.push(`Comercial (contra «Resumen») y Admin (contra el Registro de inventario) → Calendario → MH Contry: ${pr[0]} verde`,
       `${pr[1]} rojo: «Recibido sin entrada» ${casos[1].ls[0].p.producto} (app 10, sistema 7) y «Entrada sin recibir» ${casos[1].ls[3].p.producto} (app 0, sistema 3)`,
       `${pr[2]}: en Comercial amarillo (su OC no está en «Resumen»); en Admin rojo: ${casos[2].ls[0].p.producto} se capturó en «Gelato de otra marca 500ml», que tiene el mismo código, y los otros 2 no tienen entrada`,
       `Arriba del calendario, todos los hubs: Contry con 1 por dar entrada y 1 con diferencias; Cumbres con ${pr[1]} «sin número de OC» en Comercial y verde en Admin (se busca por producto, no por OC)`,
+      `Admin, al tocar la barra: ${pr[0]} «Subida por CSV · 1 producto capturado a mano después por aux.prueba»; ${pr[1]} «Capturada a mano por aux.prueba». Abajo de la lista, «Cómo se capturó»: MH Contry 1 de 2 por CSV`,
       '«Copiar mensaje para el hub» arma el mensaje con la etiqueta del hub de Admin → Slack (sin ella, avisa)',
       'Una recepción de proveedor que cierres aquí aparece amarilla en Comercial; en Admin sin color hasta el registro del día siguiente',
       `Acomodo (acomodo-plan): Inicio → Proveedor directo → MH Contry → «Recepciones de proveedor cerradas» → ${pr[0]} → «Empezar a acomodar». Lista «Sin posición» primero; escanea un producto → «Lo puse aquí» / «Lo puse en otro lugar»; el avance «n de m» sale en la lista y en la recepción. Lo que va a Sorting Hub queda en este modo prueba`);
