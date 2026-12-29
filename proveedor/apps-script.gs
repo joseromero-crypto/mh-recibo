@@ -34,6 +34,8 @@
  *      run `probarEntradas` once (logs what «Resumen» holds per hub, writes nothing), then `refrescarEntradas` once. From
  *      then on refrescarTodo also reads «Resumen» when ≥ 60 min have passed (07:00–22:59) and writes rec_pd_entradas.
  *      A failed read never stops the orders: it is logged and retried 10 minutes later.
+ *   7. Registro (2026-12-29): refrescarTodo also calls the Edge Function rec-registro every 30 min from 07:00. Paste and save:
+ *      the timer runs the saved code (no new deployment needed for this). `refrescarRegistro` runs it by hand.
  *
  * Call:  GET {exec}?token=…&hub=mh-contry[&proveedor=LALA][&fresh=1]
  *   → { leido, ordenes:[{num_oc, proveedor, fecha_entrega, comercial, comprador, lineas:[…]}], contactos,
@@ -167,6 +169,7 @@ const SB_URL = 'https://uuqqtksxlgkztenojufm.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV1cXF0a3N4bGdrenRlbm9qdWZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxODc0NDIsImV4cCI6MjA5Mzc2MzQ0Mn0.Ifj0QKO4oTcIz3IgSD3fMWwdQz_QG_561d4sQAgWG2U'; // public anon key (same as the app)
 const TIMER_MIN = 1;          // Apps Script's shortest timer
 const HORAS = [5, 23];        // Monterrey hours it runs: from 05:00 to 22:59
+const REGISTRO_MIN = 30;      // Registro de inventario (rec-registro): every 30 min, from ENTRADAS_HORAS[0]
 const REF_MIN = 30;           // Encargados / Inv {city} change rarely: re-read every 30 min
 
 function refrescarTodo() {
@@ -207,10 +210,33 @@ function refrescarTodo() {
       try { entradasTodo_(secret); props.setProperty('entradas_ts', String(Date.now())); }
       catch (e) { console.error('Entradas: ' + (e.message || e)); props.setProperty('entradas_ts', String(Date.now() - (ENTRADAS_MIN - 10) * 60000)); }
     }
+    // «Registro de inventario» (Admin → Calendario): the files arrive ~07:35 for the day before; copied without anybody opening Admin
+    if (h >= ENTRADAS_HORAS[0] && Date.now() - Number(props.getProperty('registro_ts') || 0) >= REGISTRO_MIN * 60000) {
+      props.setProperty('registro_ts', String(Date.now()));
+      try { copiarRegistro_(); } catch (e) { console.error('Registro: ' + (e.message || e)); }
+    }
   } finally {
     lock.releaseLock();
   }
 }
+// Asks the Edge Function rec-registro to copy what's new into rec_registro (it takes no input; nothing new = does nothing)
+function copiarRegistro_() {
+  let n = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = UrlFetchApp.fetch(SB_URL + '/functions/v1/rec-registro', {
+      method: 'post', muteHttpExceptions: true, headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },
+    });
+    if (r.getResponseCode() >= 300) throw new Error('rec-registro → ' + r.getResponseCode() + ' ' + r.getContentText());
+    const j = JSON.parse(r.getContentText());
+    n += j.hechos || 0;
+    if (j.errores && j.errores.length) console.error('Registro sin copiar: ' + j.errores.join(', '));
+    if (!j.hechos || !j.faltan) break;
+  }
+  if (n) console.log('Registro: ' + n + ' archivos copiados');
+  return n;
+}
+// Manual run from the editor
+function refrescarRegistro() { console.log(copiarRegistro_() + ' archivos nuevos'); }
 function snapshotPut_(secret, filas, ms) {
   const r = UrlFetchApp.fetch(SB_URL + '/rest/v1/rpc/rec_pd_snapshot_put', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,

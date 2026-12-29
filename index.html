@@ -1918,6 +1918,31 @@ async function pdConfirmaFecha(prov, keys){
   return v==='si';
 }
 // true = some ticked OC is already in a closed reception: says so, refreshes the list and offers to open that reception
+/* Same name, two devices (2026-12-29, Jose: at CH someone may be receiving as Elieth; it would have asked 12 times since 8 Dec, always
+   for Elieth). Starting a supplier reception while this name has another one open today, used from another device → «¿Seguro que eres X?».
+   → null = go on · { otro } = they said yes (kept in `abrir`) · false = someone else, back to ¿Quién recibe?. A failed read never blocks. */
+async function pdMismoNombre(slug, receptor){
+  let otra=null;
+  try{
+    const rows=await pgSelectAll('rec_events', `hub=eq.${encodeURIComponent(slug)}&area=like.pd-*&fecha=eq.${todayStr()}&tipo=in.(abrir,confirmacion,factura,cerrar,admin)&select=session_id,area,tipo,receptor,device_id,ts,accion:detalle->accion&order=id.asc`);
+    const by=new Map();
+    for(const e of rows){
+      const s=by.get(e.session_id)||{ id:e.session_id, area:e.area, abierta:false, ult:null }; by.set(e.session_id, s);
+      if(e.tipo==='abrir') s.abierta=true;
+      if(e.tipo==='cerrar') s.abierta=false;
+      if(e.tipo==='admin') s.abierta=e.accion==='reabrir';
+      if(e.receptor===receptor && (e.tipo==='abrir'||e.tipo==='confirmacion'||e.tipo==='factura')) s.ult=e; // the last device this name used there
+    }
+    for(const s of by.values()) if(s.abierta && s.ult && s.ult.device_id && s.ult.device_id!==DEVICE_ID && (!otra || s.ult.ts>otra.ult.ts)) otra=s;
+  }catch(_){ return null; }
+  if(!otra) return null;
+  const v=await showModal({ title:`¿Seguro que eres ${receptor}?`,
+    html:`<p><b>${escapeHtml(receptor)}</b> tiene otra recepción abierta en otro dispositivo: <b>${escapeHtml(areaName(otra.area))}</b>, última actividad a las ${localHM(new Date(otra.ult.ts))}.</p><p>Cada quien recibe con su propio nombre.</p>`,
+    buttons:[{ label:'No, elegir mi nombre', value:'no', kind:'primary' }, { label:`Sí, soy ${receptor}`, value:'si', kind:'secondary' }] });
+  if(v==='si') return { otro:{ session_id:otra.id, device_id:otra.ult.device_id } };
+  if(v==='no') iniPick('receptor', null);
+  return false;
+}
 async function pdYaRecibida(slug, prov, keys){
   const ses=await pdSesiones(slug), ya=[...keys].filter(k=>ses.cerradas.has(k));
   if(!ya.length) return false;
@@ -1937,6 +1962,7 @@ async function pdEmpezar(){
   const slug=INI.hub, prov=INI.prov, area=pdArea(prov), keys=new Set(INI.ocSel||[]);
   INI.pdBusy=true; renderInicio();
   try{
+    const mismo=await pdMismoNombre(slug, INI.receptor); if(mismo===false) return;
     if(!await pdConfirmaFecha(prov, keys)) return;
     if(await pdYaRecibida(slug, prov, keys)) return;
     const prev=await findActiveEnvio(slug, area);
@@ -1955,7 +1981,7 @@ async function pdEmpezar(){
     INI.area=area;
     openRecibir(data);
     recordEvent(makeEvent('abrir', { detalle:{ envio:data._path, origen:'proveedor', proveedor:prov, ocs:data.orden.ocs.map(o=>o.key),
-      num_oc:data.orden.num_oc, fechas_entrega:data.orden.fechas_entrega, lineas:data.lines.length } }));
+      num_oc:data.orden.num_oc, fechas_entrega:data.orden.fechas_entrega, lineas:data.lines.length, mismo_nombre:mismo?mismo.otro:undefined } }));
     toast(`✓ Recepción de ${prov}. Primero, la factura.`);
   }catch(e){
     toast(isNetErr(e)?'Sin conexión: no se pudo empezar. Intenta de nuevo.':'No se pudo empezar ('+e.message+')', 4500);
@@ -4013,7 +4039,7 @@ const PD_KG_EXC=0.15;
 const pdKgLim=(T, tol)=>round2(T*(1+(tol!=null?Number(tol):PD_KG_EXC)));
 function pdMarcas(){ const m=new Map(); for(const e of S.events) if(e.tipo==='confirmacion' && e.detalle && e.detalle.marca) m.set(e.sku_key, e); return m; }
 function pdBRows(){
-  const M=pdMarcas(), fm=pdFacMapa(), rows=[];
+  const M=pdMarcas(), fm=pdFacMapa(), post=pdFacPost(), rows=[];
   for(const l of [...S.lines.values()].sort((a,b)=>a.rowIndex-b.rowIndex)){
     // P = the Pedido in Retool units (paquetes on a pack line, pdPackInfo); d.pedido keeps the OC's own number
     const e=M.get(l.sku_key), d=e&&e.detalle, pk=pdPackInfo(l), P=pk.P, o=pdObjOf(l, fm), T=o.nofac?P:o.obj;
@@ -4045,7 +4071,7 @@ function pdBRows(){
       // Faltante is always against the OC (fill rate); faltFis = billed but didn't arrive (the invoice must drop it)
       r.falt=round2(Math.max(0, P-r.rec-r.rech)); r.gap=round2(Math.max(0, P-r.rec)); r.count=r.rec;
       if(fm && !o.nofac) r.faltFis=round2(Math.max(0, T-r.rec-r.rech));
-      r.sinFac=!!o.nofac;
+      r.sinFac=!!o.nofac && !(post && post.has(l.sku_key));
       const kgOk=d.marca==='excedente' && !r.excFlag && !(r.exc>0) && !d.autorizado && r.facLeyo==null; // Kg above the OC, within the tolerance: accepted
       r.estado=kgOk?'Completo (variación de báscula)':d.autorizado&&d.marca==='excedente'?'Excedente autorizado':d.marca==='excedente'?'Excedente':d.marca==='rechazo'?'Rechazo':r.falt>0?'Faltante':'Completo';
       if(r.facLeyo!=null) r.estado=r.exc>0?'Excedente':r.falt>0?'Faltante':'Completo';
@@ -4071,6 +4097,13 @@ function pdBRows(){
    «Empezar sin factura» (manual) = the check against the OC as before; the invoice is then picked at the close. ── */
 function pdFacPrimero(){ return pdBotones() && !!S.envio.factura_primero; }
 function pdFacIni(){ if(!pdFacPrimero()) return null; let a=null; for(const e of S.events) if(e.tipo==='factura' && e.detalle && e.detalle.fase==='inicio') a=e; return a; }
+// The invoice review saved after the close (a row answered «No está en la orden» at the start and matched later): the OC lines it
+// bills. A correction judges «Llegó sin facturar» by it; targets stay the start's, so the answers given then keep holding
+// (Condesa HyH, 2026-12-24: 12 of 12 received and 11 differences left).
+function pdFacPost(){
+  let a=null; for(const e of S.events) if(e.tipo==='factura' && e.detalle) a=e.detalle.fase==='inicio' || e.detalle.manual ? null : e.detalle;
+  return a && new Set((a.lineas||[]).map(x=>x.sku_key));
+}
 // sku → the invoice's word on that OC line; null = no invoice compared (the check runs against the OC)
 function pdFacMapa(){
   const e=pdFacIni(), d=e&&e.detalle; if(!d || d.manual) return null;
@@ -4154,7 +4187,7 @@ function facIniGuardadaHtml(S0){
   if(ns.length) h+=act(`Regresar si llegan · ${ns.length}`, 'La factura los cobra pero no están en la OC: no se reciben. Que el proveedor los quite de la factura.',
     it(ns, x=>`<span>${escapeHtml(x.producto)}</span><b>${x.piezas!=null?facQ(x.piezas,x):'¿?'}</b>`));
   if(dm.length) h+=act(`Cobra más de lo pedido · ${dm.length}`, 'Se reciben solo las piezas de la OC; lo de más se regresa y se quita de la factura.',
-    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · OC ${fmtQty(x.pedido,'Pz')}</small></span><b>${facQ(x.de_mas,x)}</b>`));
+    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime??null)} · OC ${fmtQty(x.pedido,'Pz')}</small></span><b>${facQ(x.de_mas,x)}</b>`));
   if(nofac.length) h+=`<div class="fac-sec">No vienen en la factura · ${nofac.length}</div><div class="muted" style="margin-bottom:6px">Quedan como faltante, sin preguntar. Si alguno llega, escanéalo: se recibe y se reporta para que lo agreguen a la factura.</div>`
     +it(nofac, l=>`<span>${escapeHtml(l.producto)}</span><b>OC ${fmtQty(l.esperado,l.kgpz)}${pdLineaPk(l).pack?'':' '+unitOf(l.kgpz)}</b>`);
   if(rv.length) h+=`<div class="fac-sec">Se revisan contra la OC · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg':'La cantidad de la factura no se leyó bien'}</small></span><b>OC ${fmtQty(x.pedido,x.kgpz)} ${unitOf(x.kgpz)}</b>`);
@@ -4196,14 +4229,17 @@ function pdBYaTxt(r){
   const otro=a && a.device_id && a.device_id!==DEVICE_ID ? ' (otro teléfono)' : '';
   return `${pdBResTxt(r)}${quien?` · ${quien}${otro}`:''}${t && !isNaN(t)?`, ${localHM(t)}`:''}`;
 }
-function pdBLineHtml(r){
+// lista = drawn in Pendientes / Todos: a product with a barcode has no buttons there until it's answered (2026-12-29, Jose: Elieth
+// answered 313 products with barcode from the list in two weeks); it's scanned or picked with «Buscar por nombre»
+function pdBLineHtml(r, lista){
+  const soloEsc=lista===true && !r.pns && !!r.barcode && !r.ack && !S.closedInfo;
   const sk=pdBEsc(r.sku), q=v=>fmtQty(v,r.kgpz), u=unitOf(r.kgpz), t=tempLabel(r.temp), P=r.pns?0:r.obj;
   // Pack line: «3 paquetes» big, «= 36 piezas» muted; before the paquetes/piezas answer, the OC's own number
   const pb=(v, lbl)=>r.pack ? `<b>${q(v)}</b><span>${pkU(v,r)}</span>${pkNota(v,r)}` : `<b>${q(v)}</b><span>${lbl||u}</span>`;
   const ocRaw=''; // undecided pack line: no number shown, the «¿Qué llegó?» block below says it all
   const meta=[r.kgpz, r.pack?`paquete de ${r.pack}`:'', r.barcode?'':'sin código'].filter(Boolean).join(' · ');
   // A form stays open even if another phone answers the line meanwhile (the answer shows above it)
-  const f=S.pdForm&&S.pdForm.sku===r.sku?S.pdForm:null, editing=!r.pns && !S.closedInfo && (r.pend || S.pdEdit===r.sku || !!f);
+  const f=S.pdForm&&S.pdForm.sku===r.sku?S.pdForm:null, editing=!soloEsc && !r.pns && !S.closedInfo && (r.pend || S.pdEdit===r.sku || !!f);
   let h=`<div class="pdb-row ${r.pend?'':r.dif?'dif':'done'} ${S.pdFoco===r.sku?'foco':''}" data-sku="${escapeHtml(r.sku)}">
     <div class="ritem-row">${imgTag(r.barcode, r.producto, 'thumb')}<div class="ritem-main"><div class="ritem-name">${nameHtml(r.producto)}</div>
       <div class="ritem-meta">${meta}</div>${r.nuevo?`<span class="tag green" style="margin-top:4px">Producto nuevo</span>`:''}</div>${r.pend || (r.autoNofac && S.pdEdit===r.sku)?'':`<span class="estado ${PD_ESTADO_CLS[r.estado]||'bad'}">${escapeHtml(r.estado)}</span>`}</div>`
@@ -4229,6 +4265,8 @@ function pdBLineHtml(r){
       <div class="pcard-actions" style="grid-template-columns:1fr 2fr;margin-top:8px"><button class="btn btn-secondary" onclick="pdBQuitarPns('${sk}')">Me equivoqué</button><button class="btn btn-primary" onclick="pdBSiguiente()">Siguiente</button></div>${codMal}`;
   } else if(r.pns){
     h+=`<div class="pdb-res"><span>${pdBResTxt(r)}</span>${S.closedInfo?'':`<button class="corr-btn" onclick="pdBQuitarPns('${sk}')">Me equivoqué</button>`}</div>`;
+  } else if(soloEsc){
+    h+=`<div class="pdb-res"><span>${r.autoNofac?pdBResTxt(r)+' · si llegó, escanéalo':'Escanéalo para contestar'}</span></div>`;
   } else if(f && f.kind==='nooc'){
     h+=pdNoOcHtml(r, f);
   } else if(editing && r.packFalta && !(f && f.kind==='conteo')){
@@ -4598,18 +4636,19 @@ function pdBListRender(){
       : `<div class="pdb-hint">Escanea un producto para ver lo pedido y confirmarlo.</div>`;
     if(!S.closedInfo) h+=`<button class="btn btn-secondary btn-block" style="margin-bottom:12px" onclick="openSinCodigo()">Buscar por nombre (sin código o no escanea)</button>`;
     const ult=lines.filter(r=>!r.pend && r.ack && r.sku!==S.pdFoco).sort((a,b)=>String(b.ack.ts).localeCompare(String(a.ack.ts))).slice(0,3);
-    if(ult.length) h+=`<div class="section-title">Últimos revisados</div>`+ult.map(pdBLineHtml).join('');
+    if(ult.length) h+=`<div class="section-title">Últimos revisados</div>`+ult.map(r=>pdBLineHtml(r)).join('');
     const pnsO=pns.filter(r=>r.sku!==S.pdFoco);
-    if(pnsO.length) h+=`<div class="section-title">No solicitados · ${pnsO.length}</div>`+pnsO.map(pdBLineHtml).join('');
+    if(pnsO.length) h+=`<div class="section-title">No solicitados · ${pnsO.length}</div>`+pnsO.map(r=>pdBLineHtml(r)).join('');
     pdBKeepInput(()=>{ document.getElementById('pd-rows').innerHTML=h; });
     return;
   }
   const words=normName(document.getElementById('pd-q').value||'').split(' ').filter(Boolean);
   const match=r=>!words.length || words.every(w=>normName(r.producto).includes(w) || (r.barcode||'').includes(w));
   const vis=(tab==='todos'?lines:lines.filter(r=>r.pend || r.sku===S.pdEdit || r.sku===S.pdFoco)).filter(match);
-  let h=vis.map(pdBLineHtml).join('');
+  let h=S.closedInfo?'':`<div class="muted" style="font-size:13px;margin-bottom:8px">Los productos con código se contestan al escanearlos.</div><button class="btn btn-secondary btn-block" style="margin-bottom:12px" onclick="openSinCodigo()">Buscar por nombre (no escanea)</button>`;
+  h+=vis.map(r=>pdBLineHtml(r, true)).join('');
   if(!vis.length) h=tab==='pend' && !pend.length ? `<div class="warn-box ok">Revisaste todos los productos de la orden. Toca «Terminar revisión física».</div>` : `<div class="empty-hint">Ningún producto coincide.</div>`;
-  if(pns.length) h+=`<div class="section-title">No solicitados · ${pns.length}</div>`+pns.map(pdBLineHtml).join('');
+  if(pns.length) h+=`<div class="section-title">No solicitados · ${pns.length}</div>`+pns.map(r=>pdBLineHtml(r)).join('');
   pdBKeepInput(()=>{ document.getElementById('pd-rows').innerHTML=h; });
 }
 // A scan finds the line in the order; a product not in it is flagged «No solicitado» (it goes back, never counted)
@@ -6592,6 +6631,18 @@ function facLineKeys(l){
    the next row (Coca-Cola Zero 2.5L, 3 cajas / 24 pz, read as Ades' 1 / 3), so neither number can be trusted: that shape
    never settles a line (Jose: ask «¿3 piezas o 3 cajas?»), it only offers p × n as the cajas button.
    → alt = the read number as cajas, caja = piezas per caja, adivina = alt may settle the line against the OC. */
+/* Billed in kg, ordered in pieces (2026-12-29, Jose; CH Guadalupe Buchakas 28 Dec: «20 KG» of a 500 g product = 40 pieces, the card
+   offered «Son 20 piezas» and Elieth took it on 7 products). → { kg, g, pz }: g = weight in the product's name (null when it has none,
+   two, or «(5pz)», where the weight may be of one piece), pz = kg ÷ g. null = the row isn't billed in kg. */
+function facKgPz(r, producto){
+  if(r.piezas==null || !(Number(r.piezas)>0)) return null;
+  if(!/^(KGS?|KGM|KILO(GRAMO)?S?)\b/i.test(String(r.printedUnit||'').trim()) && !(r.notes||[]).some(n=>/facturado en kg/i.test(n))) return null;
+  const kg=Math.round(Number(r.piezas)*1000)/1000, t=facNombreNorm(producto);
+  const m=[...t.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(kgs?|kilos?|grs?|gramos|g)(?![a-z])/g)];
+  let g=null; if(m.length===1 && !/\d\s*(pz|pzas?|piezas|pack)/.test(t)){ g=parseFloat(m[0][1].replace(',','.'))*(/^k/.test(m[0][2])?1000:1); if(!(g>0)) g=null; }
+  const pz=g?Math.round(kg*1000/g):null;
+  return { kg, g, pz:pz>=1?pz:null };
+}
 function facAltPz(r){
   const t=(r.notes||[]).join(' ');
   const m=t.match(/\(=\s*(\d[\d.,]*)\s*pz\)/i), c=t.match(/caja de (\d+)/i), k=t.match(/CAJAS\s+\d[\d.,]*\s*[×x]\s*(\d+)\s*pz\s*\/\s*caja/i);
@@ -6730,16 +6781,21 @@ function facComparar({ lines=[], todas=[], rows=[], picks={}, porNombre=true }){
         if(tot(qs)===pedido){ duda=[]; x.cantidad_oc=true; }
         else if(duda.length===1){ const i=rs.indexOf(duda[0]), A=facAltPz(duda[0]);
           if(A.adivina && A.alt!=null){ const q2=qs.slice(); q2[i]=A.alt; if(tot(q2)===pedido){ qs=q2; duda=[]; x.cantidad_oc=true; } } }
+        // Billed in kg: the kilos converted with the product's weight add up to the OC → settled, nothing asked
+        if(duda.length){ const K=rs.map(r=>duda.includes(r)?facKgPz(r, l.producto):null);
+          if(rs.every((r,i)=>!duda.includes(r) || (K[i] && K[i].pz))){ const q2=qs.map((v,i)=>K[i]?K[i].pz:v); if(tot(q2)===pedido){ qs=q2; duda=[]; x.cantidad_oc=true; } } }
       }
       if(rs.some(r=>tq(r)!=null)) x.cantidad_mano=true;
-      for(const r of duda){ const a=facAltPz(r);
-        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:sinQ(r)?null:facR2(r.piezas), alt:a.alt, caja:a.caja,
+      for(const r of duda){ const a=facAltPz(r), kp=sinQ(r)?null:facKgPz(r, l.producto);
+        dudas.push({ sourceRow:r.sourceRow, sku_key:sku, producto:l.producto, pedido, piezas:sinQ(r)?null:facR2(r.piezas), alt:a.alt, caja:a.caja, kg:kp||undefined,
           nota:(r.notes||[])[0]||null, descripcion:r.printedDescription||'', codigos:(r.printedCodes||[]).map(c=>c.value) }); }
     }
     rs.forEach((r,i)=>qRow.set(r.sourceRow, qs[i]));
     const dudosa=(!kg && !pn) ? duda.length>0 : rs.some(r=>sinQ(r) || r.quantityOk===false || (pn>0 && 'packKind' in r && r.retoolUnit!=='paquete'));
     // factura_imprime: what the invoice printed when it isn't the Retool count (Invoice Reader contract 1, `facturaImprime`;
     // null = same number). piezasSueltas (older reads) is never read: one pack = one piece (2026-12-08).
+    // factura_kg: the kilos printed, when the pieces compared came from converting them («40 pz (la factura imprime 20 kg)»)
+    if(!kg && !pn){ const K=rs.map(r=>facKgPz(r, l.producto)); if(K.every(k=>k&&k.pz) && rs.every((r,i)=>qs[i]!=null && facR2(qs[i])===K[i].pz && K[i].pz!==K[i].kg)) x.factura_kg=facR2(K.reduce((a,k)=>a+k.kg,0)); }
     if(rs.some(r=>r.facturaImprime!=null && r.piezas!=null)) x.factura_imprime=facR2(rs.reduce((s,r)=>s+Number(r.facturaImprime!=null?r.facturaImprime:r.piezas)||0,0));
     if(cajasLeyo!=null) x.factura_imprime=cajasLeyo; // «8 pz (la factura imprime 1)»
     if(pn){ x.pack_n=pn;
@@ -7299,22 +7355,33 @@ function facDudaHtml(d){
   const l=(FACV.lines||[]).find(y=>y.sku_key===d.sku_key)||{ producto:d.producto }, J=d.sourceRow, q=FACV.picks['q'+J], oc=`OC ${fmtQty(d.pedido,'Pz')} pz`;
   const fac=`<div class="fid-fac"><div class="fid-main"><div class="fid-lbl">En la factura</div><div class="fid-desc">${escapeHtml(d.descripcion||l.producto||'Renglón '+J)}</div>
     ${d.codigos.length?`<div class="res-sub">Código ${escapeHtml(d.codigos.join(', '))}</div>`:''}</div>
-    <b class="fid-n">${d.piezas!=null?fmtQty(d.piezas,'Pz'):'¿?'}<small>${d.piezas!=null?'¿piezas o cajas?':'sin leer'}</small></b></div>`;
+    <b class="fid-n">${d.kg?d.kg.kg:d.piezas!=null?fmtQty(d.piezas,'Pz'):'¿?'}<small>${d.kg?'kg':d.piezas!=null?'¿piezas o cajas?':'sin leer'}</small></b></div>`;
   if(q!=null) return `<div class="fid-card done">${fac}<div class="fid-sel"><span class="fid-ok">${FID_OK}</span>${facIdProd(l, `<div class="res-sub">La factura cobra <b>${fmtQty(q,'Pz')} pz</b> · ${oc}</div>`)}
     <button class="btn btn-secondary" onclick="facDudaQ(${J},null)">Cambiar</button></div></div>`;
-  const opc=[], uno=d.piezas===1;
-  if(d.piezas!=null) opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="facDudaQ(${J},${d.piezas})">${uno?'Es 1 pieza':`Son ${fmtQty(d.piezas,'Pz')} piezas`}</button>`);
-  if(d.piezas!=null && d.alt!=null) opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="facDudaQ(${J},${d.alt})">${uno?'Es 1 caja':`Son ${fmtQty(d.piezas,'Pz')} cajas`}${d.caja?' de '+d.caja:''} = ${fmtQty(d.alt,'Pz')} piezas</button>`);
+  // Every option and button names its unit: a tap or a typed number never leaves «¿kg o piezas?» open (2026-12-29, Jose)
+  const opc=[], uno=d.piezas===1, K=d.kg, nq=fmtQty(d.piezas,'Pz'), kq=K?String(K.kg):'', pzs=n=>`${fmtQty(n,'Pz')} pieza${n===1?'':'s'}`;
+  const op=(v,t,sub)=>opc.push(`<button class="btn btn-secondary btn-block" style="margin-top:6px;flex-direction:column" onclick="facDudaQ(${J},${v})">${t}${sub?`<small style="display:block;font-weight:500">${sub}</small>`:''}</button>`);
+  if(K){
+    if(K.pz) op(K.pz, `Son ${kq} kg = ${pzs(K.pz)}`, `${kq} kg entre ${fmtQty(K.g,'Pz')} g cada pieza`);
+    if(Number.isInteger(K.kg)) op(K.kg, `Son ${pzs(K.kg)}, no kg`, 'la factura dice kg, pero cuenta piezas');
+  } else if(d.piezas!=null){
+    op(d.piezas, uno?'Es 1 pieza':`Son ${nq} piezas`);
+    if(d.alt!=null) op(d.alt, `${uno?'Es 1 caja':`Son ${nq} cajas`}${d.caja?' de '+d.caja:''} = ${fmtQty(d.alt,'Pz')} piezas`);
+  }
+  const q1=K?`La factura dice ${kq} kg y la OC pide piezas. ${K.pz?`¿Son ${kq} kg o ${kq} piezas?`:`¿Cuántas piezas son ${kq} kg?`}`:d.piezas!=null?'¿Cuántas piezas cobra la factura?':'La cantidad no se leyó: ¿cuántas piezas cobra la factura?';
   return `<div class="fid-card">${fac}${facIdProd(l, `<div class="res-sub">${oc}</div>`)}
-    <div class="fid-q">${d.piezas!=null?'¿Cuántas piezas cobra la factura?':'La cantidad no se leyó: escríbela como viene en la factura'}</div>
-    ${d.nota?`<div class="muted" style="font-size:13px;margin:0 2px 6px">${escapeHtml(d.nota)}</div>`:''}${opc.join('')}
-    <div style="display:flex;gap:6px;margin-top:8px"><input id="fdq-${J}" class="text-input" style="flex:1;min-width:0" type="text" inputmode="numeric" autocomplete="off" placeholder="${d.piezas!=null?'Otra cantidad (piezas)':'Piezas'}">
-    <button class="btn btn-secondary" onclick="facDudaEscribir(${J})">Usar</button></div></div>`;
+    <div class="fid-q">${q1}</div>
+    ${d.nota && !K?`<div class="muted" style="font-size:13px;margin:0 2px 6px">${escapeHtml(d.nota)}</div>`:''}${opc.join('')}
+    <div style="display:flex;gap:6px;margin-top:8px"><input id="fdq-${J}" class="text-input" style="flex:1;min-width:0" type="text" inputmode="${K&&K.g?'decimal':'numeric'}" autocomplete="off" placeholder="${d.piezas!=null?'Otra cantidad':'Cantidad'}">
+    ${K&&K.g?`<button class="btn btn-secondary" onclick="facDudaEscribir(${J},${K.g})">Son kg</button>`:''}<button class="btn btn-secondary" onclick="facDudaEscribir(${J})">Son piezas</button></div></div>`;
 }
 function facDudaQ(row, v){ if(!FACV) return; if(v==null) delete FACV.picks['q'+row]; else FACV.picks['q'+row]=v; facBoxRender(); }
-function facDudaEscribir(row){
-  const el=document.getElementById('fdq-'+row), v=Number(String(el&&el.value||'').trim().replace(',','.'));
-  if(!(el && el.value.trim()!=='' && v>=0 && Number.isInteger(v))){ toast('Escribe las piezas que cobra la factura (número entero)'); return; }
+// g: the number typed is kilos, turned into pieces of g grams
+function facDudaEscribir(row, g){
+  const el=document.getElementById('fdq-'+row), v=Number(String(el&&el.value||'').trim().replace(',','.')), hay=!!el && el.value.trim()!=='' && v>=0;
+  if(g){ const n=Math.round(v*1000/g); if(!hay || !(n>=1)){ toast('Escribe los kilos que cobra la factura'); return; }
+    facDudaQ(row, n); toast(`${v} kg = ${n} pieza${n===1?'':'s'}`, 3500); return; }
+  if(!hay || !Number.isInteger(v)){ toast('Escribe las piezas que cobra la factura (número entero)'); return; }
   facDudaQ(row, v);
 }
 function facIdRow(row){
@@ -7479,6 +7546,7 @@ function facReporteCsv(csv, d){
 function facQ(v, x, imprime){
   const n=x && x.pack_n, k=(x && x.kgpz)||'Pz';
   const t=n ? `${fmtQty(v,'Pz')} paquete${Math.round(Number(v))===1?'':'s'}` : `${fmtQty(v,k)} ${unitOf(k)}`;
+  if(x && x.factura_kg && imprime!==undefined) return t+` <span class="pk-nota">(la factura imprime ${x.factura_kg} kg)</span>`;
   return t+(imprime!=null && facR2(imprime)!==facR2(v) ? ` <span class="pk-nota">(la factura imprime ${fmtQty(imprime,'Pz')})</span>` : '');
 }
 function facResultadoHtml(d, soloVer){
@@ -7491,12 +7559,12 @@ function facResultadoHtml(d, soloVer){
   if(ns.length) h+=act(`Reportar: no están en la OC · ${ns.length}`, 'La factura los cobra sin estar pedidos: que el proveedor los quite. Si llegaron, se regresan.',
     it(ns, x=>`<span>${escapeHtml(x.producto)}</span><b>${x.piezas!=null?facQ(x.piezas,x):'¿?'}</b>`));
   if(nf.length) h+=act(`Reportar: cobradas que no llegaron · ${nf.length}`, 'La factura cobra piezas que no recibimos en físico. Que el proveedor las quite de la factura.',
-    it(nf, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · recibido ${facQ(x.recibido,x)}</small></span><b>${facQ(x.no_fisico,x)}</b>`));
+    it(nf, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime??null)} · recibido ${facQ(x.recibido,x)}</small></span><b>${facQ(x.no_fisico,x)}</b>`));
   if(dm.length) h+=act(`Reportar: más de lo pedido · ${dm.length}`, 'La factura cobra más piezas de las que pide la OC.',
-    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime)} · pedido ${facQ(x.pedido,x)}</small></span><b>${facQ(x.de_mas,x)}</b>`));
+    it(dm, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">factura ${facQ(x.facturado,x,x.factura_imprime??null)} · pedido ${facQ(x.pedido,x)}</small></span><b>${facQ(x.de_mas,x)}</b>`));
   if(sf.length) h+=act(`Reportar: llegaron sin facturar · ${sf.length}`, 'Se recibieron pero la factura no los cobra. Que el proveedor los agregue a la factura.',
     it(sf, x=>`<span>${escapeHtml(x.producto)}</span><b>${fmtQty(x.recibido,x.kgpz)} ${unitOf(x.kgpz)}</b>`));
-  if(rv.length) h+=`<div class="fac-sec">Revisar a mano · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg: compara a mano':x.facturado!=null?'No se supo si la factura cobra piezas o paquetes':'La cantidad de la factura no se leyó bien'}${x.facturado!=null?' · factura '+facQ(x.facturado,x,x.factura_imprime):''} · recibido ${facQ(x.recibido,x)}</small></span><b>revisar</b>`);
+  if(rv.length) h+=`<div class="fac-sec">Revisar a mano · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg: compara a mano':x.facturado!=null?'No se supo si la factura cobra piezas o paquetes':'La cantidad de la factura no se leyó bien'}${x.facturado!=null?' · factura '+facQ(x.facturado,x,x.factura_imprime??null):''} · recibido ${facQ(x.recibido,x)}</small></span><b>revisar</b>`);
   return h+`<div class="note" style="margin-top:8px">Solo se paga lo pedido <b>y</b> recibido.${soloVer?'':' ¿El proveedor trajo algo que faltaba? Usa «Corregir lo recibido» en el producto.'}</div>`;
 }
 // Comercial: the saved invoice review only (latest 'factura' that isn't the start's comparison), nothing to pick or save
@@ -9220,7 +9288,7 @@ function demoGenerar(){
     ent.pa={ key:'pa', titulo:prov, prov, items, espera, como:'Inicio → <b>Proveedor directo</b> → cualquier hub → <b>'+prov+'</b> → marca la orden → Empezar recepción → elige su factura de la lista (escaneada en Invoice Reader) y revisa la comparación contra la OC.' };
   }
   {
-    const prov='Abarrotes Prueba', ls1=take(5).map((p,i)=>linea(p,i,{ temp:'24' })), ls2=take(3).map((p,i)=>linea(p,i+5,{ temp:'24' }));
+    const prov='Abarrotes Prueba', ls1=take(5).map((p,i)=>linea(p,i,Object.assign({ temp:'24' }, i===1?{ producto:'Asado de puerco prueba 500g', pedido:40 }:i===4?{ producto:'Picadillo de res prueba 500g', pedido:40 }:{}))), ls2=take(3).map((p,i)=>linea(p,i+5,{ temp:'24' }));
     ls2.unshift(linea({ code:ls1[0].codigo, producto:ls1[0].producto }, 0, { temp:'24', pedido:2 }));
     ordenes.push({ num_oc:oc(), proveedor:prov, fecha_entrega:hoy, comercial:'Ana Prueba', comprador:'Marta Prueba', lineas:ls1 });
     // like the real bridge, the late OC's minimum counts from its own Fecha de entrega (2 days ago + 20); the app
@@ -9234,10 +9302,14 @@ function demoGenerar(){
       const l=[...ls1,...ls2].find(x=>x.codigo===code), p={ code, producto:l.producto }, n=tot.get(code);
       if(i===2){ items.push(it(p,{ llego:n-1, tipo:'menos', nota:'Llegó 1 menos' })); espera.push(`${l.producto}: falta 1`); }
       else if(i===6){ items.push(it(p,{ llego:0, tipo:'nollego', nota:'Solo de la orden atrasada' })); espera.push(`${l.producto}: no llegó (orden atrasada)`); }
+      else if(i===4) items.push(it(p,{ llego:30, tipo:'menos', nota:'Facturaron 15 kg = 30 piezas' }));
       else items.push(it(p,{ llego:n, tipo:'ok' }));
     });
     const all=[...ls1,...ls2]; let n=0;
-    const rows=all.map(l=>invRow(++n, l, l===ls1[3]?l.pedido+1:l.pedido));
+    // Billed in kg (Buchakas 2026-12-28): 20 kg ÷ 500 g = the OC's 40 → nothing asked; 15 kg = 30 → «¿Son 15 kg o 15 piezas?»
+    const enKg=n=>({ printedUnit:'KG', quantityOk:false, notes:[`facturado en kg (${n} kg): elige el producto y confirma si Retool lo cuenta en kg o en piezas`] });
+    const rows=all.map(l=>l===ls1[1]?invRow(++n, l, 20, enKg(20)):l===ls1[4]?invRow(++n, l, 15, enKg(15)):invRow(++n, l, l===ls1[3]?l.pedido+1:l.pedido));
+    espera.push(`${ls1[1].producto}: la factura cobra 20 kg = 40 piezas, igual que la OC → no pregunta`, `${ls1[4].producto}: la factura cobra 15 kg y la OC pide 40 pz → «¿Son 15 kg o 15 piezas?»: 15 kg = 30 piezas`);
     espera.push(`Factura: cobra 1 de más de ${ls1[3].producto} y cobra lo que no llegó`);
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-abarrotes', rec:{ supplier:prov, printed_supplier:'ABARROTES PRUEBA SA DE CV', reference:'A-'+int(10000,99999), totals_ok:false,
       warnings:['El total impreso no coincide con la suma de renglones.'], rows } });

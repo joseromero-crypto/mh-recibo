@@ -448,4 +448,22 @@ test('invoice row with no code in common: exact name of one OC line (Zapopan Moj
   assert.equal(c([l, { ...l, sku_key: '99', barcode: '99' }], R()).no_solicitados.length, 1);        // two lines: nobody knows
 });
 
+test('billed in kg, ordered in pieces (CH Guadalupe Buchakas 2026-12-28)', () => {
+  const L = (k, p, e) => ({ sku_key: k, barcode: k, producto: p, kgpz: 'Pz', esperado: e });
+  const R = (k, kg, o) => Object.assign({ sourceRow: 1, matchKeys: [k], piezas: kg, confident: true, quantityOk: false, productName: 'P', printedUnit: 'KG', printedCodes: [], candidates: [],
+    notes: [`facturado en kg (${kg} kg): elige el producto y confirma si Retool lo cuenta en kg o en piezas`] }, o);
+  const c = (l, rows, picks) => facComparar({ lines: [l], rows, picks });
+  // the converted kilos are the OC: settled, nothing asked, and the line remembers the kilos printed
+  let r = c(L('1', 'Asado de puerco Calii 500g', 40), [R('1', 20)]);
+  assert.deepEqual([r.dudas.length, r.lineas[0].facturado, r.lineas[0].factura_kg, r.lineas[0].de_mas], [0, 40, 20, 0]);
+  // they aren't: asked with the conversion; either answer is taken as pieces
+  r = c(L('1', 'Asado de puerco Calii 500g', 40), [R('1', 15)]);
+  assert.deepEqual(r.dudas[0].kg, { kg: 15, g: 500, pz: 30 });
+  assert.deepEqual([30, 15].map(q => { const x = c(L('1', 'Asado de puerco Calii 500g', 40), [R('1', 15)], { q1: q }).lineas[0]; return [x.facturado, x.factura_kg]; }), [[30, 15], [15, undefined]]);
+  assert.equal(c(L('1', 'Molida de res 1.5 kg', 4), [R('1', 6.06)]).lineas[0].facturado, 4);
+  // no weight, or «(5pz)»: asked without a conversion. Pieces rows are untouched
+  assert.deepEqual(c(L('1', 'Burritos Calii 250g (5pz)', 60), [R('1', 20)]).dudas[0].kg, { kg: 20, g: null, pz: null });
+  assert.equal(c(L('1', 'Asado Calii 500g', 40), [R('1', 15, { printedUnit: 'PZ', notes: ['¿15 piezas o cajas?'] })]).dudas[0].kg, undefined);
+});
+
 console.log(`${n} tests passed`);

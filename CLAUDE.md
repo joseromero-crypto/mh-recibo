@@ -117,6 +117,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   doesn't carry it) + past receptions for what it lacks; they matched past receptions on 2,602 of 2,620. Not «Shelf life min.
   user», which is much shorter. No date anywhere → «Sin caducidad mínima: revísala a mano». Temp isn't filled. Lasting fix
   pending: Invoice Reader publishes the supplier days in `latest.json`, or the bridge reads the new files. Modo prueba: «Refrescos Prueba».
+- **Same name on two devices (2026-12-29, Jose; CH, everyone as Elieth?):** `pdMismoNombre`, first check of `pdEmpezar`: this name has another
+  supplier reception open today, last used from another device → «¿Seguro que eres X?»: No → ¿Quién recibe? | Sí → goes on, `abrir`
+  `detalle.mismo_nombre {session_id, device_id}`. Only when starting (not Continuar, not reposiciones). Since 8 Dec it would have asked 12 times, only Elieth. A failed read never blocks.
 - **Two checks on «Empezar recepción» (2026-12-17, Jose)** — empty receptions were left open by mistake. `pdConfirmaFecha`: a
   ticked OC due ≥ `PD_DIAS_ANTES` (3) days from now asks «¿Ya llegó esta orden de X?» (No ha llegado | Sí, ya llegó; Contry opened
   Sigma's OC of 21 Dec on the 16th; the inline date note wasn't enough). `pdYaRecibida`: re-reads `pdSesiones` (`cerradas` = pdKey
@@ -169,6 +172,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - **`detalle.via` (2026-12-11, Jose)** on every modo botones marca (`pdMarcar`): escaneo | nombre | nombre_tras_escaneo | lista
   (Pendientes/Todos) | cierre (closing pop-up), from `S.pdVia` set by `pdBScan`/`pdBPick`. Tracking only; after a week, if hubs
   mostly answer from the list, Pendientes becomes a list with no buttons (like Acomodo's «Faltan»).
+  **Decided (2026-12-29, Jose; Elieth: 313 products with barcode answered from the list since 11 Dec):** in Pendientes / Todos a
+  product with a barcode has no buttons until it's answered («Escanéalo para contestar», `pdBLineHtml(r, true)`); answered ones keep
+  «Cambiar», products without barcode keep the buttons. «Buscar por nombre» is on top of both lists. The closing pop-up is unchanged.
 - **Live test fixes (Danone at MH Contry, 2026-11-18)** — modo botones: Recibir keeps Completo / Faltante / Excedente / Rechazo; Resumen («Por revisar», lines never scanned) shows **No llegó** (= faltante 0) + Completo
   big, then Llegaron menos / Excedente / Rechazo; Caducidad mínima is a big `.pdb-cad` row; no input autofocus (pdb-n, pd-q,
   pd-rech-n: the receptor taps the field). A scan not in the order focuses a «No viene en la orden» card with «Siguiente»
@@ -286,6 +292,11 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   «¿Cuántas piezas cobra la factura?» (`facDudaHtml`: Son n piezas | Son n cajas de c = m piezas | type it). The answer is
   `FACV.picks['q'+sourceRow]` (saved in `detalle.picks`, line `cantidad_mano`); saving waits for every duda. Kg and pack
   lines keep «revisar a mano». Planted in «Lácteos Prueba» (one settled by the case reading, one asked).
+- **Billed in kg, ordered in pieces (2026-12-29, Jose; CH Guadalupe Buchakas 28 Dec: «20 KG» of 500 g products, OC 40, the card offered
+  «Son 20 piezas» and 7 products were saved at half).** `facKgPz(row, producto)` (FACTURA-PURE): unit KG or the reader's «facturado en kg»
+  → `{kg, g, pz}`, g from the product's name (none with two weights or «(5pz)»). Converted total = OC → settled, not asked; else the card asks «¿Son 15 kg
+  o 15 piezas?» and a typed number ends in «Son kg» / «Son piezas» (every duda card says «Son piezas»). Picks stay in pieces; line `factura_kg`
+  → «30 pz (la factura imprime 15 kg)». Modo prueba: «Abarrotes Prueba» (one settled, one asked).
 - **Name check on code links (2026-12-11, Jose; accuracy review before the Retool connection).** A row linked to an OC line by
   code (`hits.length===1` in `facComparar`) whose printed text shares no word with the OC product's name (prefixes count:
   «DESL» = deslactosada) or prints a size none of the product's sizes match (g and ml alike) goes to the picker instead
@@ -322,6 +333,9 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   factura leyó n: revisa la factura»); No (`pdBLeyoNo`) = back to typing. **Corregir** (`rvCorrGuardar`) on such a line accepts up
   to the OC: = OC → completo, between → excedente with `factura_leyo` (Faltante vs the OC); before, anything above the invoice
   saved the invoice's number (GEPP: «Corregir» to 8 saved 1 six times). `correccion.despues` = the new Recibido.
+  **Correction after a new invoice review (2026-12-29; Condesa HyH, 24 Dec):** rows answered «No está en la orden» at the start and
+  matched after the close kept every corrected line as «Llegó sin facturar» (12 of 12 received, 11 differences). `pdFacPost()` = the OC lines the
+  review saved after the close bills; `pdBRows` drops `sinFac` for them. Targets still come from the start's review.
   Modo prueba: «Refrescos Prueba» line 9 (toronja, OC 16 Cajas 2 reads 1).
 - **Cantidad 0 / lectura mala (2026-12-09, CH Guadalupe D&D: 44 of 47 rows read 0 with no flag → line targets 0, the physical
   check expected nothing; Elieth deleted the reception and rescanned).** `facComparar`: a row reading 0 counts as not read
@@ -688,6 +702,10 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   (`supabase/functions/rec-registro`, read-only on both, no input) copies product, barcode, sku, Recepción, time of the rows
   with an entrada to `rec_registro` (`sql/registro.sql`, one row per hub and day, anon SELECT only). The app calls it once per
   tab from Admin → Calendario (`regSync`) and repaints if something was copied. Table and function live since 2026-12-22 (deployed from Claude, `verify_jwt` on).
+- **Copied without opening Admin (2026-12-29, Jose):** `copiarRegistro_` in `proveedor/apps-script.gs`, from the 1-minute timer, every 30
+  min from 07:00 (`registro_ts`). Works once Jose pastes and saves the script (the timer runs the saved code). Admin's own call stays.
+- A product has one Recepción and one time per day: a later edit replaces the first entry (Contry 23 Dec, Silk sin azúcar: CSV at 13:52, edited to 0 at
+  18:05 → rojo while «Resumen» keeps 10).
 - The export has **no OC and no receptor** («Registrado por» = who confirmed inventory; «Compra» comes empty): `regRevisar`
   (`/* REGISTRO-PURE */`, `node tests/registro.test.mjs`) matches by products and amounts, all receptions of the hub together (two can share a product's day
   total; one entrada never covers two). **The file of its own day first: not in it = not
