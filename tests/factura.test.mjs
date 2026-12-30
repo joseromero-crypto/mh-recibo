@@ -10,8 +10,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const block = html.slice(html.indexOf('/* FACTURA-PURE:BEGIN'), html.indexOf('/* FACTURA-PURE:END */'));
 assert.ok(block.length > 100, 'FACTURA-PURE block not found');
-const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas } =
-  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas };')();
+const { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas, facFotosOc, facFoliosOc, facFolioLimpio, facFolioTxt } =
+  new Function(block + '\nreturn { facNormCode, facComparar, facMismoProveedor, facLigadas, facInicio, facObjetivo, facCierre, facFolios, facFacturas, facFilasDe, facFolioDe, fdrPartes, facRepetidos, facSinLectura, facElegirBody, facRecalcPares, facRecalcAplicar, facNombreChoca, facLeyoMenos, facParecido, facEnPiezas, facFotosOc, facFoliosOc, facFolioLimpio, facFolioTxt };')();
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -210,6 +210,27 @@ test('factura primero: start → targets → close', () => {
   // Same numbers as comparing at the close the old way
   const old = facComparar({ lines: oc, todas, rows: inv });
   assert.deepEqual(f.lineas, old.lineas); assert.deepEqual(f.conteo, old.conteo); assert.deepEqual(f.piezas, old.piezas);
+});
+
+test('one invoice per OC in one read (Cumbres, Qualtia 2026-12-29): photo → OC, folio per OC', () => {
+  const L = (k, a, b) => ({ sku_key: k, por_oc: [['C1', a], ['C2', b]].filter(x => x[1]).map(([oc, n]) => ({ oc, n })) });
+  const lines = [L('ham', 21, 16), L('q', 18, 17), L('saus', 10, 10), L('only1', 3), L('only2', 0, 3)];
+  const R = (sourceRow, photo, piezas) => ({ sourceRow, photo, piezas });
+  const rows = [R(1, 1, 21), R(2, 1, 18), R(3, 1, 1), R(4, 1, 3), R(5, 2, 16), R(6, 2, 17), R(7, 2, 1), R(8, 2, 3)];
+  const X = (sku_key, facturado, ...filas) => ({ sku_key, facturado, filas });
+  const lineas = [X('ham', 37, 1, 5), X('q', 35, 2, 6), X('saus', 20, 3, 7), X('only1', 3, 4), X('only2', 3, 8)]; // saus: billed 1 + 1 cases of 10
+  const g = facFotosOc(rows, lineas, lines);
+  assert.deepEqual(g, [{ oc: 'C1', fotos: [1] }, { oc: 'C2', fotos: [2] }]);
+  assert.deepEqual(facFoliosOc({ reference: 'RK 281245', rows }, g), {});                                    // one folio read: asked
+  assert.deepEqual(facFoliosOc({ reference: 'RK 281245 / RK 281244', rows }, g), { C1: 'RK 281245', C2: 'RK 281244' });
+  // Same products and quantities in both OCs, one invoice for both, one OC, older reader: not clear → nothing
+  assert.equal(facFotosOc([R(1, 1, 10), R(2, 2, 10)], [X('saus', 20, 1, 2)], lines), null);
+  assert.equal(facFotosOc([R(1, 1, 37), R(2, 2, 35)], [X('ham', 37, 1), X('q', 35, 2)], lines), null);
+  assert.equal(facFotosOc(rows, lineas, lines.map(({ sku_key }) => ({ sku_key }))), null);
+  assert.equal(facFotosOc(rows.map(x => ({ ...x, photo: undefined })), lineas, lines), null);
+  assert.equal(facFolioLimpio(' B / 0096 (x) '), 'B/0096 x');
+  assert.equal(facFolioTxt({ reference: 'A 1' }), 'A 1');
+  assert.equal(facFolioTxt({ folios_oc: { C1: 'RK 1', C2: 'RK 2' } }), 'RK 1 (C1) / RK 2 (C2)');
 });
 
 test('two invoices in one upload: only the chosen photos are compared', () => {

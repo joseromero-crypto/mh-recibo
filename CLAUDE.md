@@ -448,6 +448,16 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   photos only isn't hidden from other receptions. «Cambiar qué folios son de esta orden» asks again. Rows without `photo`
   (older reader) → compared whole as before. Planted case: «Refrescos Prueba».
 
+- **One folio per OC (2026-12-30, Jose; Cumbres Qualtia 29 Dec: RK 281245 for C2614186 + RK 281244 for C2614197 in one read, which gave
+  only the first folio → all 28 CSV rows said it).** `facFotosOc` (FACTURA-PURE) ties each photo to an OC by its products and
+  quantities (`por_oc` + `row.photo`); null when it isn't clear. Folio missing → `facFoliosHtml` asks for each before saving (at the
+  start and at the close; «Un folio no se ve en la foto» = blank, never the other one). `factura` saves `folios_oc {oc: folio}`, `reference` = both.
+  The stored report's «Folio factura» = «RK 1 (C1) / RK 2 (C2)» (`facFolioTxt`); the download puts each on its OC's rows
+  (`reporteFolioOc`). Closed view: «Corregir los folios», or a notice on older reviews. Automatic re-comparisons never ask. Modo prueba:
+  «Abarrotes Prueba» with both OCs. The read itself still has one `reference` for all the photos (Invoice Reader).
+- **Retool keeps one row per product per day (seen 2026-12-29, same reception):** the CSV had 12 products in both OCs and only the second OC's
+  row stayed (73 of 146 pieces missing). Asked to tech; how 2+ OCs are received or exported waits for their answer.
+
 - **Retake / re-upload always (2026-11-24, Jose)** — `facOtraFotoHtml` («Tomar o subir otra foto») at every step of the
   box (reading, failed, questions, saved review, list), for 24 h (Invoice Reader's limit; then scan it there and pick it).
   `facNuevaFoto`: the saved review stays until the new read replaces it; «Descartar estas fotos» / «Dejar la revisión

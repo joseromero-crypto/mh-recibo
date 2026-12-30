@@ -4192,7 +4192,7 @@ function facIniGuardadaHtml(S0){
     +it(nofac, l=>`<span>${escapeHtml(l.producto)}</span><b>OC ${fmtQty(l.esperado,l.kgpz)}${pdLineaPk(l).pack?'':' '+unitOf(l.kgpz)}</b>`);
   if(rv.length) h+=`<div class="fac-sec">Se revisan contra la OC · ${rv.length}</div>`+it(rv, x=>`<span>${escapeHtml(x.producto)}<br><small class="muted">${x.revisar==='kg'?'Se pide en kg':'La cantidad de la factura no se leyó bien'}</small></span><b>OC ${fmtQty(x.pedido,x.kgpz)} ${unitOf(x.kgpz)}</b>`);
   h+=`<div class="note" style="margin-top:8px">Vas a revisar en físico <b>${lin.length} producto${lin.length===1?'':'s'}</b>: lo que cobra la factura, nunca más de lo que pide la OC.</div>`;
-  return h+J+(d.read_id?facFotoLink(d.read_id):'')+`${facFolios((d.folios_leidos||[d.reference]).join(' / ')).length>1&&d.read_id?`<button class="link-btn" onclick="facCambiarFacturas()">Cambiar qué folios son de esta orden</button>`:''}<button class="link-btn" onclick="facCambiar()">Cambiar factura</button>`;
+  return h+J+(d.read_id?facFotoLink(d.read_id):'')+`${facFolios((d.folios_leidos||(d.folios_oc?[]:[d.reference])).join(' / ')).length>1&&d.read_id?`<button class="link-btn" onclick="facCambiarFacturas()">Cambiar qué folios son de esta orden</button>`:''}${facFoliosLink(d)}<button class="link-btn" onclick="facCambiar()">Cambiar factura</button>`;
 }
 function pdFacEmpezar(){ S.facOk=true; S.pdTab='scan'; S.pdFoco=null; renderRecibir(); focusScan(); }
 function pdFacCambiar(){ S.facOk=false; renderRecibir(); facCambiar(); }
@@ -6491,6 +6491,11 @@ function reporteUnaFila(rows, claves, estadoDe){
    «C2631779, C2631826» and the Pedido of both). partes = [{ oc, p, n }] of that row, p = Pedido in the report's units, n = as the OC
    writes it, in the order they are filled: nobody says which OC a piece came for, so the earliest delivery is completed first and
    what's above everything ordered (authorized, scale variance, returned) stays on the last one. The rows add up to the original. */
+// «RK 1 (C1) / RK 2 (C2)» → that OC's folio ('' when it isn't known); oc null → the folios alone. A folio without OCs stays as is
+function reporteFolioOc(v, oc){
+  const ps=String(v==null?'':v).split(' / ').map(x=>x.match(/^(.+) \(((?:C|OC-PRB-)\d+)\)$/)); if(!ps.every(Boolean)) return v;
+  return oc==null ? [...new Set(ps.map(m=>m[1]))].join(' / ') : (ps.find(m=>m[2]===oc)||[])[1]||'';
+}
 function reportePorOc(r, partes){
   const num=v=>{ const n=Number(String(v==null?'':v).trim().replace(/,/g,'')); return isFinite(n)?n:0; }, lleno=v=>String(v==null?'':v).trim()!=='';
   const kg=r['Und']==='Kg', r2=n=>Math.round(n*100)/100, q=n=>kg?r2(n).toFixed(2):String(Math.round(n)), P=num(r['Pedido']);
@@ -6505,6 +6510,7 @@ function reportePorOc(r, partes){
     R['Rechazadas']=rech[i]>0?q(rech[i]):''; R['Motivo']=rech[i]>0?r['Motivo']:''; R['Faltante']=falt>0?q(falt):'';
     if(i!==fin) R['Excedente']='';
     R['Estado']=rech[i]>0?'Rechazo':falt>0?'Faltante':mal && (i===fin || rec[i]<x.p)?r['Estado']:'Completo';
+    if(lleno(r['Folio factura'])) R['Folio factura']=reporteFolioOc(r['Folio factura'], x.oc);
     if(lleno(r['Pedido en OC'])) R['Pedido en OC']=`${x.n} piezas`;
     if('Facturado' in r){ R['Facturado']=conFac?q(fac[i]):'';
       const v=r['Revisión factura'];
@@ -6544,7 +6550,7 @@ async function reporteCsvSku(csv, { hub, envio }){
     const ords=((orden&&orden.ocs)||[]).slice().sort((a,b)=>String(a.fecha_entrega).localeCompare(String(b.fecha_entrega)) || String(a.num_oc).localeCompare(String(b.num_oc))).map(o=>o.num_oc||'');
     const pos=k=>{ const i=ords.indexOf(k); return i<0?ords.length:i; }, con=rows.map(x=>({ x, ps:partesDe(x) }));
     if(con.some(c=>!c.ps) || !con.some(c=>c.ps.length)) juntas=nums;
-    else rows=con.flatMap(({ x, ps })=>(ps.length ? reportePorOc(x.r, ps.sort((a,b)=>pos(a.oc)-pos(b.oc))) : [Object.assign({}, x.r, { 'Orden de compra':ords[0]||nums[0] })]).map(r=>Object.assign({}, x, { r }))) // not ordered: on the first OC
+    else rows=con.flatMap(({ x, ps })=>(ps.length ? reportePorOc(x.r, ps.sort((a,b)=>pos(a.oc)-pos(b.oc))) : [Object.assign({}, x.r, { 'Orden de compra':ords[0]||nums[0] }, x.r['Folio factura'] ? { 'Folio factura':reporteFolioOc(x.r['Folio factura'], null) } : {})]).map(r=>Object.assign({}, x, { r }))) // not ordered: on the first OC
       .map((x,i)=>({ x, i })).sort((a,b)=>pos(a.x.r['Orden de compra'])-pos(b.x.r['Orden de compra']) || a.i-b.i).map(o=>o.x);
   }
   const prov=await skuProveedorDe(ciudadDe(hub), [...new Set(rows.map(x=>x.sku).filter(Boolean))]);
@@ -6927,6 +6933,44 @@ function facFolioDe(r, fotos){
   const f=fotos && facFacturas(r); if(!f) return r.reference||null;
   const g=f.grupos.filter(x=>fotos.includes(x.foto));
   return g.every(x=>x.folio) ? g.map(x=>x.folio).join(' / ') : r.reference||null;
+}
+/* Which photos are which OC's invoice (Cumbres, Qualtia 2026-12-29: RK 281245 + RK 281244, one per OC; the read gave only the first
+   folio and every row of the CSV said it). From the rows' photo and each line's por_oc: a photo is of the only OC that has all its
+   products, or, when several do, of the one with more equal quantities. → [{ oc, fotos }], or null when it isn't clear, there is
+   one OC, or all the photos are of the same one. lineas = facComparar's (filas = sourceRow). */
+function facFotosOc(rows, lineas, lines){
+  const ocs=[...new Set((lines||[]).flatMap(l=>(l.por_oc||[]).map(z=>z.oc)))].filter(Boolean); if(ocs.length<2) return null;
+  const L=new Map(lines.map(l=>[l.sku_key, l])), F=new Map((rows||[]).map(x=>[x.sourceRow, x])), by=new Map();
+  for(const x of lineas||[]){
+    const l=L.get(x.sku_key), fs=(x.filas||[]).map(n=>F.get(n)).filter(Boolean); if(!l || !l.por_oc) continue;
+    const tot=fs.reduce((t,f)=>t+(Number(f.piezas)||0), 0);
+    for(const f of fs){
+      if(f.photo==null) return null;
+      if(!by.has(f.photo)) by.set(f.photo, new Map());
+      const m=by.get(f.photo), q=tot>0 && x.facturado!=null ? (Number(f.piezas)||0)*x.facturado/tot : 0; // a case count was turned into pieces
+      m.set(l, (m.get(l)||0)+q);
+    }
+  }
+  const out=new Map();
+  for(const foto of [...by.keys()].sort((a,b)=>a-b)){
+    const m=[...by.get(foto)], de=(l, oc)=>l.por_oc.find(z=>z.oc===oc);
+    const c=ocs.filter(oc=>m.every(([l])=>de(l, oc))).map(oc=>({ oc, n:m.filter(([l,q])=>Math.abs(de(l, oc).n-q)<0.011).length })).sort((a,b)=>b.n-a.n);
+    if(!c.length || (c.length>1 && c[0].n===c[1].n)) return null;
+    if(!out.has(c[0].oc)) out.set(c[0].oc, []); out.get(c[0].oc).push(foto);
+  }
+  return out.size>1 ? [...out].map(([oc, fotos])=>({ oc, fotos })) : null;
+}
+// The folios the read gives, put on each OC only when there is one per photo (same rule as facFacturas). → { oc: folio }, only the sure ones
+function facFoliosOc(r, grupos){
+  const f=facFacturas(r), out={}; if(!f) return out;
+  for(const g of grupos){ const v=[...new Set(g.fotos.map(n=>(f.grupos.find(x=>x.foto===n)||{}).folio||''))]; if(v.length===1 && v[0]) out[g.oc]=v[0]; }
+  return out;
+}
+const facFolioLimpio=v=>String(v==null?'':v).replace(/[()]/g,' ').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ').trim();
+// «Folio factura» in the stored report: «RK 281245 (C2614186) / RK 281244 (C2614197)»; the download puts each on its OC (reporteFolioOc)
+function facFolioTxt(d){
+  const m=Object.entries(d.folios_oc||{}).filter(([,v])=>v);
+  return m.length ? m.map(([oc,v])=>`${v} (${oc})`).join(' / ') : d.folios_oc ? '' : d.reference||''; // asked and not readable: blank, never the wrong one
 }
 // read_ids another reception has linked: each session's latest 'factura' event counts (a later one, or a bypass,
 // frees the read it replaced; one that used only some photos leaves the read for the other order). events: factura rows in id order; sid: the reception asking (its own link never hides).
@@ -7463,7 +7507,53 @@ function facAutoGuardar(){
   if(facComparando()) return;
   const c=facCmp(r); if(facRecalcPend(r)) return;
   if(c.no_identificados.length || c.dudas.length || (c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) || (Object.keys(FACV.picks).length && !FACV.recomparar)) return;
+  if(facPideFolios(r, c)) return;
   facGuardar(r, c);
+}
+// ── One folio per OC (facFotosOc): two invoices in one read and not every folio was read → it's asked before saving, never
+// guessed. FACV.fol = { id, v:{oc: folio}, ok }. Automatic re-comparisons keep the saved answer and don't ask.
+function facFolSt(r, c){
+  const g=facFotosOc(facFilas(r), c.lineas, FACV.lines||[]); if(!g) return null;
+  if(!FACV.fol || FACV.fol.id!==r.read_id){
+    const sv=FACV.saved && FACV.saved.detalle;
+    FACV.fol={ id:r.read_id, v:Object.assign(facFoliosOc(r, g), sv && sv.read_id===r.read_id ? sv.folios_oc : null), ok:false };
+  }
+  return { g, s:FACV.fol };
+}
+function facPideFolios(r, c){
+  const st=facFolSt(r, c); if(!st || st.s.ok) return null;
+  return FACV.folCambiar || (!FACV.recomparar && st.g.some(x=>!st.s.v[x.oc])) ? st : null;
+}
+function facFoliosHtml(r, st){
+  const lei=facFolios(r.reference);
+  return `<div class="warn-box"><b>Son facturas distintas: escribe el folio de cada una</b>
+    <div>${lei.length?`La lectura solo trae ${escapeHtml(lei.join(' y '))}. `:'La lectura no trae el folio. '}Revísalo en la foto. Si las fotos son de una misma factura, escribe el mismo folio.</div>
+    ${facFotoLink(r.read_id)}
+    ${st.g.map((x,i)=>`<label style="display:block;margin-top:10px"><b>Foto ${x.fotos.join(' y ')} · orden ${escapeHtml(x.oc)}</b>
+      <input class="text-input" style="margin-top:4px" data-fol="${i}" autocomplete="off" placeholder="Folio de la factura" value="${escapeHtml(st.s.v[x.oc]||'')}" oninput="FACV.fol.v[${facJs(x.oc)}]=this.value"></label>`).join('')}
+    <button class="btn btn-warn btn-block" style="margin-top:12px" onclick="facFoliosOk()">Guardar folios</button>
+    <button class="link-btn" onclick="facFoliosOk(true)">Un folio no se ve en la foto</button></div>`;
+}
+function facFoliosOk(sin){
+  const r=facLectura(); if(!r || FACV.saving) return;
+  const c=facCmp(r), st=facFolSt(r, c); if(!st) return;
+  for(const x of st.g) st.s.v[x.oc]=facFolioLimpio(st.s.v[x.oc]);
+  if(!sin && st.g.some(x=>!/\d/.test(st.s.v[x.oc]))){ toast('Falta el folio de una factura'); return; }
+  st.s.ok=true; FACV.folCambiar=false;
+  if(facRecalcPend(r)){ facBoxRender(); return; }
+  facGuardar(r, c);
+}
+// Saved review: write the folios again (also one saved before 2026-12-30 with a single folio for two invoices)
+function facCambiarFolios(){
+  const d=FACV.saved && FACV.saved.detalle; if(!d || !d.read_id) return;
+  facCambiar(); Object.assign(FACV, { recomparar:d.read_id, ack:true, picks:Object.assign({}, d.picks||{}), fol:null, folCambiar:true }); facBoxRender();
+}
+function facFoliosLink(d){
+  if(!d || !d.read_id) return '';
+  if(d.folios_oc) return '<button class="link-btn" onclick="facCambiarFolios()">Corregir los folios</button>';
+  const r=((FAC[FACV.info.session_id]||{}).reads||[]).find(x=>x.read_id===d.read_id && x.status==='done');
+  const g=r && facFotosOc(facFilasDe(r, d.fotos||null), d.lineas, FACV.lines||[]);
+  return g ? `<div class="warn-box">Son ${g.length} facturas y la revisión tiene ${d.reference?'solo el folio '+escapeHtml(d.reference):'ningún folio'}.<button class="btn btn-secondary btn-block" onclick="facCambiarFolios()">Escribir el folio de cada una</button></div>` : '';
 }
 // «Comparando…» stays up at least FAC_COMP_MS, so the receptor sees the reception being checked against the invoice
 const FAC_COMP_MS=1600;
@@ -7481,6 +7571,12 @@ function facDetalle(r, c){
     invoice_date:r.invoice_date||null, totals_ok:r.totals_ok==null?null:r.totals_ok, warnings:(r.warnings||[]).length?r.warnings:undefined, avisos_aceptados:facAvisos(r)||undefined,
     filas:facFilas(r).length, piezas:c.piezas, conteo:c.conteo, limpia:c.limpia, lineas:c.lineas, no_solicitados:c.no_solicitados,
     sin_facturar:(c.sin_facturar||[]).length?c.sin_facturar:undefined, picks:Object.keys(FACV.picks).length?FACV.picks:undefined };
+  const fo=facFolSt(r, c);
+  if(fo && (fo.s.ok || fo.g.every(x=>fo.s.v[x.oc]) || (sv && sv.folios_oc))){
+    base.folios_oc=Object.fromEntries(fo.g.map(x=>[x.oc, fo.s.v[x.oc]||'']));
+    const v=[...new Set(Object.values(base.folios_oc).filter(Boolean))]; if(v.length) base.reference=v.join(' / ');
+    if(facFolios(r.reference).length>1) base.folios_leidos=facFolios(r.reference);
+  }
   // Factura primero: compared against the OC only (nothing received yet)
   return FACV.inicio ? Object.assign(base, facInicio(c), { sin_facturar:undefined }) : base;
 }
@@ -7493,7 +7589,7 @@ async function facGuardarDetalle(detalle){
     detalle:Object.assign({ uid:newUid() }, detalle), receptor:S.receptor||INI.receptor||null, device_id:DEVICE_ID, ts:serverNow().toISOString() };
   OUTBOX.push(ev); saveOutbox();
   if(S.session && S.session.id===ev.session_id) addEvents([ev]);
-  Object.assign(V, { saved:{ detalle:ev.detalle, ts:ev.ts, receptor:ev.receptor }, cambiando:false, elegida:null, picks:{}, ack:false, manual:false, saving:false, recomparar:null, compStart:0 });
+  Object.assign(V, { saved:{ detalle:ev.detalle, ts:ev.ts, receptor:ev.receptor }, cambiando:false, elegida:null, picks:{}, ack:false, manual:false, saving:false, recomparar:null, compStart:0, fol:null, folPaso:false, folCambiar:false });
   if(V===FACV) facBoxRender();
   if(RV && RV.pd && RV.info.session_id===I.session_id){ RV.fdrFac=ev.detalle; fdrBtn(); }
   flushOutbox();
@@ -7526,14 +7622,14 @@ function facReporteCsv(csv, d){
   const rows=(p.data||[]).filter(r=>pickCol(r,'Estado')!==FAC_ESTADO_SIN_PEDIR).map(r=>{
     const k=skuKeyOf(cleanBC(pickCol(r,'Código')||''), pickCol(r,'Producto')||''), x=by.get(k), kgpz=pickCol(r,'Und')==='Kg'?'Kg':'Pz';
     const rcv=parseNum(pickCol(r,'Recibido'))>0, txt=!x && rcv ? 'Llegó sin facturar: que lo agreguen a la factura' : facLineaTxt(x, kgpz);
-    const extra=d.manual?['', '', 'Sin revisión de factura: '+(d.motivo||'')]:[d.reference||'', x&&x.facturado!=null?fmtQty(x.facturado,kgpz):'', pickCol(r,'Estado')==='No solicitado'?'':txt];
+    const extra=d.manual?['', '', 'Sin revisión de factura: '+(d.motivo||'')]:[facFolioTxt(d), x&&x.facturado!=null?fmtQty(x.facturado,kgpz):'', pickCol(r,'Estado')==='No solicitado'?'':txt];
     return fields.map(k=>r[k]).concat(extra);
   });
   if(!d.manual) for(const n of (d.no_solicitados||[])){
     const o=Object.fromEntries(fields.map(k=>[k,'']));
     const f0=(p.data||[])[0]||{}; for(const k of ['Hub','Proveedor','Orden de compra','Fecha']) if(k in o) o[k]=f0[k]||'';
     o['Producto']=n.producto; o['Und']='Pz'; o['Pedido']='0'; o['Recibido']='0'; o['Estado']=FAC_ESTADO_SIN_PEDIR;
-    rows.push(fields.map(k=>o[k]).concat([d.reference||'', n.piezas!=null?String(n.piezas):'', 'Producto no solicitado en OC']));
+    rows.push(fields.map(k=>o[k]).concat([facFolioTxt(d), n.piezas!=null?String(n.piezas):'', 'Producto no solicitado en OC']));
   }
   return [cols.map(csvCell).join(',')].concat(rows.map(r=>r.map(csvCell).join(','))).join('\r\n')+'\r\n';
 }
@@ -7592,7 +7688,7 @@ function facBoxInner(){
     const quien=`<div class="muted" style="margin-top:6px">Revisada ${localDateStr(new Date(S0.ts))!==localDateStr()?fechaLarga(localDateStr(new Date(S0.ts)))+' ':''}${localHM(new Date(S0.ts))}${S0.receptor?' · '+escapeHtml(S0.receptor):''}</div>`;
     const nueva=nuevaHtml();
     if(d.manual) return h+`<div class="info-card"><b>Sin revisión de factura</b><div>${escapeHtml(d.motivo||'')}</div>${quien}</div>${nueva}<button class="link-btn" onclick="facCambiar()">Revisar con la factura</button>${facOtraFotoHtml(sid)}`;
-    return h+`<div>${facResultadoHtml(d)}${quien}${d.read_id?facFotoLink(d.read_id):''}</div>${nueva}${facFolios((d.folios_leidos||[d.reference]).join(' / ')).length>1&&d.read_id?`<button class="link-btn" onclick="facCambiarFacturas()">Cambiar qué folios son de esta orden</button>`:''}<button class="link-btn" onclick="facCambiar()">Cambiar factura</button>${facOtraFotoHtml(sid)}`;
+    return h+`<div>${facResultadoHtml(d)}${quien}${d.read_id?facFotoLink(d.read_id):''}</div>${nueva}${facFolios((d.folios_leidos||(d.folios_oc?[]:[d.reference])).join(' / ')).length>1&&d.read_id?`<button class="link-btn" onclick="facCambiarFacturas()">Cambiar qué folios son de esta orden</button>`:''}${facFoliosLink(d)}<button class="link-btn" onclick="facCambiar()">Cambiar factura</button>${facOtraFotoHtml(sid)}`;
   }
   if(FACV.manual) return h+facManualHtml();
   const volver=d?`<button class="link-btn" onclick="FACV.cambiando=false;FACV.elegida=null;facBoxRender()">Dejar la revisión guardada</button>`:'';
@@ -7608,6 +7704,8 @@ function facBoxInner(){
       <div class="fac-btns">${facVigente(sid)?`<button class="btn btn-secondary" onclick="facPick(${J},true)">Tomar todas las páginas</button><button class="btn btn-secondary" onclick="facPick(${J},false)">Elegir archivos</button>`:''}<button class="btn btn-secondary" onclick="FACV.ack=true;FACV.compStart=0;facBoxRender()">Está completa: comparar</button></div></div>`+volver;
     const c=facCmp(r);
     if(c.lectura_mala && FACV.malaOk!==r.read_id && !FACV.recomparar) return h+facMalaHtml(r, c.lectura_mala, sid)+volver;
+    const fol=!c.no_identificados.length && !c.dudas.length && !facRecalcPend(r) && (FACV.recomparar || !Object.keys(FACV.picks).length || FACV.folPaso) ? facPideFolios(r, c) : null;
+    if(fol) return h+facFoliosHtml(r, fol)+facOtraFotoHtml(sid)+volver;
     if(!c.no_identificados.length && !c.dudas.length && (!Object.keys(FACV.picks).length || FACV.recomparar)) return h+(INI_?facLoaderHtml('Comparando la factura contra la OC…', 'Producto por producto: lo pedido y lo cobrado.'):facLoaderHtml('Comparando la recepción contra la factura…', 'Producto por producto: lo pedido, lo recibido y lo cobrado.'));
     const pend=facComparar({ lines:FACV.lines, todas:I.lineas_todas||[], rows:facFilas(r), picks:{}, porNombre:facNombreOn() }).no_identificados;
     const faltan=c.no_identificados.length, reps=facRepPend(r, c), dud=facDudasTodas(r, c), qf=c.dudas.length;
@@ -7726,8 +7824,8 @@ function facElegirMandar(row, v){
     irPost(body).catch(e=>{ if(env[k]===body.sku) delete env[k]; console.warn('Invoice Reader elegir', e && e.message); });
   }catch(e){ console.warn('Invoice Reader elegir', e && e.message); }
 }
-function facGuardarPicks(){ const r=facLectura(); if(!r) return; const c=facCmp(r); if(facRecalcPend(r) || c.no_identificados.length || c.dudas.length || facRepPend(r, c).length) return; facGuardar(r, c); }
-function facCambiar(){ FACV.cambiando=true; FACV.elegida=null; FACV.picks={}; FACV.ack=false; FACV.lista=null; FACV.manual=false; FACV.recomparar=null; FACV.compStart=0; FACV.fact=null; FACV.verLista=false; facBoxRender(); }
+function facGuardarPicks(){ const r=facLectura(); if(!r) return; const c=facCmp(r); if(facRecalcPend(r) || c.no_identificados.length || c.dudas.length || facRepPend(r, c).length) return; if(facPideFolios(r, c)){ FACV.folPaso=true; facBoxRender(); return; } facGuardar(r, c); }
+function facCambiar(){ FACV.cambiando=true; FACV.elegida=null; FACV.picks={}; FACV.ack=false; FACV.lista=null; FACV.manual=false; FACV.recomparar=null; FACV.compStart=0; FACV.fact=null; FACV.fol=null; FACV.folPaso=false; FACV.folCambiar=false; FACV.verLista=false; facBoxRender(); }
 function facManual(){ FACV.manual=true; FACV.motivo=''; facBoxRender(); }
 const FAC_MOTIVOS=['No trajo factura','La factura no se puede leer','Otro'];
 function facManualHtml(){
@@ -9356,7 +9454,8 @@ function demoGenerar(){
     const all=[...ls1,...ls2]; let n=0;
     // Billed in kg (Buchakas 2026-12-28): 20 kg ÷ 500 g = the OC's 40 → nothing asked; 15 kg = 30 → «¿Son 15 kg o 15 piezas?»
     const enKg=n=>({ printedUnit:'KG', quantityOk:false, notes:[`facturado en kg (${n} kg): elige el producto y confirma si Retool lo cuenta en kg o en piezas`] });
-    const rows=all.map(l=>l===ls1[1]?invRow(++n, l, 20, enKg(20)):l===ls1[4]?invRow(++n, l, 15, enKg(15)):invRow(++n, l, l===ls1[3]?l.pedido+1:l.pedido));
+    const rows=all.map((l,i)=>Object.assign(l===ls1[1]?invRow(++n, l, 20, enKg(20)):l===ls1[4]?invRow(++n, l, 15, enKg(15)):invRow(++n, l, l===ls1[3]?l.pedido+1:l.pedido), { photo:i<ls1.length?1:2 }));
+    espera.push('Factura, con las dos órdenes: son 2 facturas y la lectura trae un solo folio → pide el de cada orden antes de guardar; en el CSV cada renglón lleva el folio de su orden (escribe A-1 y A-2)');
     espera.push(`${ls1[1].producto}: la factura cobra 20 kg = 40 piezas, igual que la OC → no pregunta`, `${ls1[4].producto}: la factura cobra 15 kg y la OC pide 40 pz → «¿Son 15 kg o 15 piezas?»: 15 kg = 30 piezas`);
     espera.push(`Factura: cobra 1 de más de ${ls1[3].producto} y cobra lo que no llegó`);
     invoices.push({ area:pdArea(prov), read_id:'demo-fac-abarrotes', rec:{ supplier:prov, printed_supplier:'ABARROTES PRUEBA SA DE CV', reference:'A-'+int(10000,99999), totals_ok:false,

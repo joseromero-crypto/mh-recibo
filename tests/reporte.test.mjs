@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const block = html.slice(html.indexOf('/* REPORTE-PURE:BEGIN'), html.indexOf('/* REPORTE-PURE:END */'));
 assert.ok(block.length > 100, 'REPORTE-PURE block not found');
-const { reporteUnaFila, reportePorOc } = new Function(block + '\nreturn { reporteUnaFila, reportePorOc };')();
+const { reporteUnaFila, reportePorOc, reporteFolioOc } = new Function(block + '\nreturn { reporteUnaFila, reportePorOc, reporteFolioOc };')();
 const estadoDe = (u, e, r) => !(r > 0) ? 'Faltante' : r === e ? 'Completo' : r < e ? 'Parcial' : 'Sobrante';
 const P = (cod, ped, rec, estado, o) => Object.assign({ 'Código': cod, Und: 'Pz', Pedido: String(ped), Recibido: String(rec), Excedente: '', Rechazadas: '', Motivo: '',
   Faltante: ped - rec > 0 ? String(ped - rec) : '', Facturar: String(rec), 'Caducidad mínima': '', Estado: estado, Notas: '', 'Pedido en OC': '', 'Folio factura': '', Facturado: '', 'Revisión factura': '' }, o);
@@ -61,5 +61,12 @@ test('2+ OCs: one row per OC, earliest completed first, totals kept', () => {
   assert.deepEqual(pk.map(r => pick(r, 'Pedido', 'Recibido', 'Pedido en OC')), [['2', '2', '18 piezas'], ['1', '1', '18 piezas']]);
   assert.deepEqual(f(P('A', 4, 4, 'Completo'), ps(['C2', 4])).map(x => x.slice(0, 3)), [['C2', '4', '4']]);   // only on one of the OCs
   assert.deepEqual(f(P('A', 4, 2, 'Faltante', { 'Revisión factura': 'Llegó sin facturar: x' }), ps(['C1', 2], ['C2', 2])).map(x => x[8]), ['Llegó sin facturar: x', 'No facturado']);
+});
+test('2 OCs with an invoice each: every row carries its own folio', () => {
+  const ps = [{ oc: 'C2614186', p: 21, n: 21 }, { oc: 'C2614197', p: 16, n: 16 }], f = v => reportePorOc(P('A', 37, 37, 'Completo', { 'Folio factura': v }), ps).map(r => r['Folio factura']);
+  assert.deepEqual(f('RK 281245 (C2614186) / RK 281244 (C2614197)'), ['RK 281245', 'RK 281244']);
+  assert.deepEqual(f('RK 281245 (C2614186)'), ['RK 281245', '']);          // the other wasn't readable
+  assert.deepEqual(f('RK 1 / RK 2'), ['RK 1 / RK 2', 'RK 1 / RK 2']);      // older reviews
+  assert.equal(reporteFolioOc('RK 1 (C1) / RK 2 (C2)', null), 'RK 1 / RK 2');
 });
 console.log(`${n} tests passed`);
