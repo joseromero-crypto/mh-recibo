@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const block = html.slice(html.indexOf('/* REPORTE-PURE:BEGIN'), html.indexOf('/* REPORTE-PURE:END */'));
 assert.ok(block.length > 100, 'REPORTE-PURE block not found');
-const { reporteUnaFila, reportePorOc, reporteFolioOc } = new Function(block + '\nreturn { reporteUnaFila, reportePorOc, reporteFolioOc };')();
+const { reporteUnaFila, reportePorOc, reporteFolioOc, reporteRepetidos } = new Function(block + '\nreturn { reporteUnaFila, reportePorOc, reporteFolioOc, reporteRepetidos };')();
 const estadoDe = (u, e, r) => !(r > 0) ? 'Faltante' : r === e ? 'Completo' : r < e ? 'Parcial' : 'Sobrante';
 const P = (cod, ped, rec, estado, o) => Object.assign({ 'Código': cod, Und: 'Pz', Pedido: String(ped), Recibido: String(rec), Excedente: '', Rechazadas: '', Motivo: '',
   Faltante: ped - rec > 0 ? String(ped - rec) : '', Facturar: String(rec), 'Caducidad mínima': '', Estado: estado, Notas: '', 'Pedido en OC': '', 'Folio factura': '', Facturado: '', 'Revisión factura': '' }, o);
@@ -68,5 +68,11 @@ test('2 OCs with an invoice each: every row carries its own folio', () => {
   assert.deepEqual(f('RK 281245 (C2614186)'), ['RK 281245', '']);          // the other wasn't readable
   assert.deepEqual(f('RK 1 / RK 2'), ['RK 1 / RK 2', 'RK 1 / RK 2']);      // older reviews
   assert.equal(reporteFolioOc('RK 1 (C1) / RK 2 (C2)', null), 'RK 1 / RK 2');
+});
+test('products on 2+ rows of the file: what has to be fixed by hand in Retool', () => {
+  const R = (sku, oc, rec, o) => ({ 'SKU Calii': sku, Producto: 'P' + sku, Und: 'Pz', 'Orden de compra': oc, Recibido: String(rec), ...o });
+  const f = reporteRepetidos([R('A', 'C1', 21), R('B', 'C1', 3), R('C', 'C1', 0), R('A', 'C2', 16), R('C', 'C2', 0), R('', 'C1', '1.10', { Producto: 'X', Und: 'Kg' }), R('', 'C2', '2.20', { Producto: 'x ', Und: 'Kg' })]);
+  assert.deepEqual(f.map(x => [x.sku, x.total]), [['A', 37], ['C', 0], ['', 3.3]]);
+  assert.deepEqual(f[0].partes, [{ oc: 'C1', n: 21 }, { oc: 'C2', n: 16 }]);
 });
 console.log(`${n} tests passed`);

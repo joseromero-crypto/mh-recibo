@@ -456,7 +456,11 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
   (`reporteFolioOc`). Closed view: «Corregir los folios», or a notice on older reviews. Automatic re-comparisons never ask. Modo prueba:
   «Abarrotes Prueba» with both OCs. The read itself still has one `reference` for all the photos (Invoice Reader).
 - **Retool keeps one row per product per day (seen 2026-12-29, same reception):** the CSV had 12 products in both OCs and only the second OC's
-  row stayed (73 of 146 pieces missing). Asked to tech; how 2+ OCs are received or exported waits for their answer.
+  row stayed (73 of 146 pieces missing). Confirmed (2026-12-30, Jose): Retool takes one recepción per product
+  and day and doesn't add them up. Rows are NOT joined; tech decides how to handle it. Meanwhile every supplier CSV download (closed view, Captura
+  single and combined, Admin → Recepciones) opens `repetidosAviso`: the products on 2+ rows (`reporteRepetidos`, REPORTE-PURE; also across
+  the orders of a combined file) with the quantity per OC and the total to type by hand in Retool, «Copiar la lista». Products with
+  nothing received are only counted. Two separate CSVs of the same day aren't checked against each other.
 
 - **Retake / re-upload always (2026-11-24, Jose)** — `facOtraFotoHtml` («Tomar o subir otra foto») at every step of the
   box (reading, failed, questions, saved review, list), for 24 h (Invoice Reader's limit; then scan it there and pick it).
@@ -727,7 +731,8 @@ Reception app for Calii micro hubs: receive the inter-hub shipments assembled at
 - **Barcode alone is not enough:** ~10 per hub are on two products. The Cookie Stop at Condesa (22 Dec): cookies
   7672036003xx = Calii's gelatos; Retool put the entrada on the gelatos. Exact name first; a repeated code never counts as an
   entrada, it becomes the `nota` «Mismo código que «Gelato…»». `doble` = everything at 2× («capturada dos veces»; Danone, Contry, 9 Dec).
-- estados: verde / rojo / amarillo («Sin entrada en el sistema») / `espera` (that day's file isn't in: bar without color). Works without
+- estados: verde / rojo / amarillo («Sin entrada en el sistema») / `espera` (that day's file isn't in: bar without color) / `nada` (2026-12-30, Jose; Guadalupe Hygeia: 0 of 23 received: `entTodas`,
+  bar without color, «No se recibió nada · no hay entrada que revisar» in the detail and the legend; Admin only). Works without
   OC number and for reposiciones. No table, hub without files, or before `REG_DESDE` (22 Dec; nothing older is checked or listed in Admin) → «Resumen» as before.
 - Marcar en verde from Admin: event `entrada` with `fuente:'registro'` (also on «sin entrada»), ignored by Comercial;
   Comercial's greens do count in Admin. The file is read once: a fix made in Retool on a past date (not a new entrada) needs the manual green.

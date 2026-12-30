@@ -5702,7 +5702,7 @@ function capDescargar(sid){
   return capOcupado(async()=>{
     const r=capOf(sid); if(!r) return;
     let x; try{ x=await reporteCsvSku(await capCsv(r), r); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
-    downloadText(`${fileSafe([capProv(r), capOc(r), r.dia].filter(Boolean).join(' '))}.csv`, x.csv); skuAviso(x.sin, x.juntas);
+    downloadText(`${fileSafe([capProv(r), capOc(r), r.dia].filter(Boolean).join(' '))}.csv`, x.csv); repetidosAviso(x.csv).then(()=>skuAviso(x.sin, x.juntas));
     await capMarcar([r], { accion:'descarga', desde:'captura' });
   });
 }
@@ -5752,7 +5752,7 @@ function capMultiBajar(){
     const mal=res.filter(x=>x.e);
     if(mal.length){ toast(mal.some(x=>isNetErr(x.e))?'Sin conexión: no se descargó nada':`No se descargó nada: falta el reporte de ${mal.map(x=>capProv(x.r)).join(', ')}. Quítala e intenta de nuevo.`, 6000); return; }
     let csv; try{ csv=capJuntar(res.map(x=>x.csv)); }catch(e){ toast('No se descargó nada: '+e.message, 5000); return; }
-    downloadText(`captura_${C.hub}_${M.dia}_${rs.length}-ordenes.csv`, csv); skuAviso([...new Set(res.flatMap(x=>x.sin))], res.flatMap(x=>x.juntas||[]));
+    downloadText(`captura_${C.hub}_${M.dia}_${rs.length}-ordenes.csv`, csv); repetidosAviso(csv).then(()=>skuAviso([...new Set(res.flatMap(x=>x.sin))], res.flatMap(x=>x.juntas||[])));
     await capMarcar(rs, { accion:'descarga', desde:'multiple', lote:newUid(), ordenes:rs.length });
     M.hecho=rs.length;
   });
@@ -6519,6 +6519,14 @@ function reportePorOc(r, partes){
     return R;
   });
 }
+/* Products with 2+ rows in a file that goes to Retool (same SKU in several OCs, or in several orders of the combined file). Retool takes
+   one recepción per product and day and doesn't add them up. → [{ sku, producto, und, total, partes:[{ oc, n }] }], file order. */
+function reporteRepetidos(rows){
+  const num=v=>{ const n=Number(String(v==null?'':v).trim().replace(/,/g,'')); return isFinite(n)?n:0; }, g=new Map();
+  for(const r of rows){ const sku=String(r['SKU Calii']||'').trim(), k=sku||'n:'+String(r['Producto']||'').trim().toLowerCase(); if(k==='n:') continue;
+    if(!g.has(k)) g.set(k, { sku, producto:r['Producto'], und:r['Und'], partes:[] }); g.get(k).partes.push({ oc:r['Orden de compra']||'', n:num(r['Recibido']) }); }
+  return [...g.values()].filter(x=>x.partes.length>1).map(x=>Object.assign(x, { total:Math.round(x.partes.reduce((s,p)=>s+p.n,0)*100)/100 }));
+}
 /* REPORTE-PURE:END */
 async function skuProveedorDe(ciudad, skus){
   if(!ciudad || !skus.length) return {};
@@ -6561,11 +6569,29 @@ function skuAviso(sin, juntas){
   if(juntas && juntas.length) return toast(`Ojo: este CSV junta ${juntas.length>4?juntas.length+' órdenes':'las órdenes '+juntas.join(', ')} en un renglón por producto. La recepción empezó antes de que se guardara lo de cada OC: no lo subas a Retool sin separarlo.${sin.length?' También hay productos sin SKU Calii.':''}`, 10000);
   if(sin.length) toast(`Sin SKU Calii en el CSV, revísalo a mano: ${sin.slice(0,3).join(', ')}${sin.length>3?` y ${sin.length-3} más`:''}`, 8000);
 }
+// After every supplier download (2026-12-30, Jose): the products that come twice have to be fixed by hand in Retool until tech decides
+let _repTxt='';
+async function repetidosAviso(csv){ // resolves when closed: skuAviso's toast waits for it
+  const todos=reporteRepetidos(Papa.parse(stripBOM(csv), { header:true, skipEmptyLines:true }).data||[]), con=todos.filter(x=>x.total>0), cero=todos.length-con.length;
+  if(!con.length) return; // nothing received of them: Retool stays at 0 either way
+  const u=(x,n)=>`${fmtQty(n, x.und==='Kg'?'Kg':'Pz')} ${x.und==='Paquete'?(n===1?'paquete':'paquetes'):x.und==='Kg'?'kg':'pz'}`, q=(x,n)=>fmtQty(n, x.und==='Kg'?'Kg':'Pz');
+  const suma=x=>x.partes.map(p=>`${q(x,p.n)}${p.oc?` (${p.oc})`:''}`).join(' + '), n=con.length;
+  _repTxt=`Cambiar a mano en Retool (el producto viene en más de una orden y las recepciones no se suman):\n`+con.map(x=>`• ${x.producto}${x.sku?` (${x.sku})`:''}: ${suma(x)} = ${u(x,x.total)}`).join('\n');
+  await showModal({ title:n===1?'1 producto viene repetido en este CSV':`${n} productos vienen repetidos en este CSV`,
+    html:`<p>Vienen en más de una orden y <b>Retool no suma las recepciones</b>: solo guarda una. Después de subir el archivo, cambia a mano la recepción de ${n===1?'este producto':'cada uno'} por el total.</p>
+      <div style="max-height:44vh;overflow:auto;margin-top:10px">${con.map(x=>`<div class="fac-item"><span>${escapeHtml(x.producto)}<br><small class="muted">${x.sku?escapeHtml(x.sku):'Sin SKU'} · ${escapeHtml(suma(x))}</small></span><b style="white-space:nowrap">${u(x,x.total)}</b></div>`).join('')}</div>
+      ${cero?`<p class="muted" style="margin-top:8px">${cero===1?'Otro producto viene repetido, pero no llegó nada: no hay que cambiarlo.':`Otros ${cero} vienen repetidos, pero no llegó nada: no hay que cambiarlos.`}</p>`:''}
+      <button class="link-btn" onclick="repetidosCopiar()">Copiar la lista</button>`,
+    buttons:[{ label:'Entendido', value:'ok', kind:'primary' }] });
+}
+async function repetidosCopiar(){
+  try{ await navigator.clipboard.writeText(_repTxt); toast('✓ Lista copiada'); }catch(_){ toast('No se pudo copiar'); }
+}
 async function descargarReporte(){
   const R=RV, I=R.info; let x;
   try{ x=await reporteCsvSku(R.csv, I); }catch(e){ toast(isNetErr(e)?'Sin conexión: no se descargó':'No se pudo descargar el CSV', 3500); return; }
   if(RV!==R) return; // left the screen meanwhile
-  downloadText(I.reporte.split('/').pop(), x.csv); skuAviso(x.sin, x.juntas);
+  downloadText(I.reporte.split('/').pop(), x.csv); repetidosAviso(x.csv).then(()=>skuAviso(x.sin, x.juntas));
   // Downloaded by the hub: Captura shows it. Admin and Comercial only look, so theirs don't count
   if(RV.pd && !I.parcial && RV.from!=='admin' && RV.from!=='comercial') capMarcar([I], { accion:'descarga', desde:'recepcion' });
 }
@@ -8254,7 +8280,8 @@ function entTodas(cs, m){
   for(const [hub, xs] of por){
     const res=regRevisar(xs.map(c=>({ session_id:c.session_id, fecha:c.fecha, cierre:localDateStr(new Date(c.ts)), lineas_todas:c.lineas_todas })), REG.dias[hub]);
     for(const c of xs){
-      const e=res.get(c.session_id); if(!e) continue;
+      const e=res.get(c.session_id);
+      if(!e){ out.set(c.session_id, { estado:'nada', registro:true, sid:c.session_id, ocs:c.num_oc||[], faltan:[], difs:[] }); continue; } // nothing received: no entrada to look for, bar without color
       Object.assign(e, { registro:true, sid:c.session_id, ocs:c.num_oc||[], faltan:[], cierre:localDateStr(new Date(c.ts)) });
       ENT.info[c.session_id]=c; REG.res[c.session_id]=e;
       const rd=REG.rec[hub]||{}, ds=Object.keys(rd).filter(d=>d>=c.fecha && d<=[e.dia||'', e.cierre].sort().pop());
@@ -8290,7 +8317,7 @@ function entManualHtml(e, m){
   if(e.estado!=='rojo' && !(e.registro && e.estado==='amarillo')) return '';
   return `<button class="btn btn-secondary btn-block" style="margin-top:6px" onclick="entMarcar('${e.sid}',true,'${m}')">El hub ya lo corrigió · marcar en verde</button>`;
 }
-const ENT_TXT={ verde:'Con entrada en el sistema', rojo:'Entrada con diferencias', amarillo:'Por dar entrada', sin_oc:'Sin número de OC', sin_detalle:'Sin detalle por producto', espera:'Falta el registro de ese día' };
+const ENT_TXT={ verde:'Con entrada en el sistema', rojo:'Entrada con diferencias', amarillo:'Por dar entrada', sin_oc:'Sin número de OC', sin_detalle:'Sin detalle por producto', espera:'Falta el registro de ese día', nada:'No se recibió nada' };
 const entTxt=e=>e.registro && e.estado==='amarillo' ? 'Sin entrada en el sistema' : ENT_TXT[e.estado];
 const ENT_CLS={ verde:'ok', rojo:'mal', amarillo:'esp', sin_oc:'esp' };
 function entRevisado(){ const ts=Object.values(ENT.rows).map(r=>r.revisado).filter(Boolean).sort().pop(); return ts?`«Resumen» leído ${fechaLarga(localDateStr(new Date(ts)))}, ${localHM(new Date(ts))}`:''; }
@@ -8318,6 +8345,7 @@ function entEstadoHtml(e){
   let h=`<span class="tag ${cls}">${entTxt(e)}${e.manual?' *':''}</span>`;
   if(e.registro && e.dia && e.dia!==e.cierre) h+=` <span class="muted" style="font-size:12px">${e.dia>e.cierre?'subida tarde, el':'entrada del'} ${escapeHtml(pvFechaCorta(e.dia))}</span>`;
   if(e.estado==='sin_oc') h+=` <span class="muted" style="font-size:12px">no se puede revisar contra el sistema</span>`;
+  if(e.estado==='nada') h+=` <span class="muted" style="font-size:12px">no hay entrada que revisar</span>`;
   if(e.estado==='amarillo' && e.faltan.length && e.faltan.length<e.ocs.length) h+=` <span class="muted" style="font-size:12px">falta la OC ${e.faltan.map(escapeHtml).join(', ')}</span>`;
   return h;
 }
@@ -8487,7 +8515,7 @@ async function admCalendario(el, m='admin'){
   }
   const conReg=regHay(m) && !!REG.hasta[st.hub], conPd=grupos.some(a=>a.id==='pd') && (!ENT.sinTabla || conReg);
   h+=`<div class="cal-legend">${grupos.map(a=>`<span><i class="cal-sw ${a.id}"></i>${a.name}: ${cubre[a.id].size} de ${diasMes} días</span>`).join('')}<span><i class="cal-sw open"></i>abierta / sin cerrar</span></div>
-    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>${conReg?'sin entrada':'por dar entrada'}</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.aco)?'<span><u>subrayado</u> = acomodado</span>':''}${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
+    ${conPd?`<div class="cal-legend" style="margin-top:-4px"><span>Proveedores en el sistema:</span><span><i class="cal-sw pd-ok"></i>con entrada</span><span><i class="cal-sw pd-esp"></i>${conReg?'sin entrada':'por dar entrada'}</span><span><i class="cal-sw pd-mal"></i>con diferencias</span>${ses.some(r=>r.ent&&r.ent.estado==='nada')?'<span><i class="cal-sw pd"></i>no se recibió nada: no hay entrada que revisar</span>':''}${ses.some(r=>r.aco)?'<span><u>subrayado</u> = acomodado</span>':''}${ses.some(r=>r.ent&&r.ent.manual)?'<span>* marcada en verde a mano</span>':''}</div>
     <div class="muted" style="font-size:12px;margin:-4px 0 8px">Solo proveedores desde el ${fechaLarga(ENT_DESDE)}: CH no está en ${conReg?'esta revisión':'«Resumen»'}. ${escapeHtml(conReg?regLeido():entRevisado())}</div>`:''}
     <div id="cal-detalle"><div class="muted" style="font-size:13px">Toca una barra para ver la recepción.</div></div>
     <div id="ent-manana"></div>`;
@@ -8581,7 +8609,7 @@ async function admCalBorrar(i){
 }
 async function admDescargar(i){
   const c=_admRecep[i].cerrada;
-  try{ const x=await reporteCsvSku(await sbFetch(c.reporte), { hub:_admRecep[i].hub, envio:c.envio }); downloadText(c.reporte.split('/').pop(), x.csv); skuAviso(x.sin, x.juntas); }catch(e){ toast('No se pudo descargar'); }
+  try{ const x=await reporteCsvSku(await sbFetch(c.reporte), { hub:_admRecep[i].hub, envio:c.envio }); downloadText(c.reporte.split('/').pop(), x.csv); repetidosAviso(x.csv).then(()=>skuAviso(x.sin, x.juntas)); }catch(e){ toast('No se pudo descargar'); }
 }
 async function admReabrir(i){
   const r=_admRecep[i];
@@ -9595,7 +9623,8 @@ function demoGenerar(){
       { hub:'mh-contry', prov:pr[0], dias:3, oc:'C9'+int(100000,999999), ls:ps.slice(0,4).map((p,i)=>({ p, ped:[6,12,4,8][i], rec:[6,12,4,5][i] })) },
       { hub:'mh-contry', prov:pr[1], dias:2, oc:'C9'+int(100000,999999), ls:ps.slice(4,8).map((p,i)=>({ p, ped:[10,6,8,3][i], rec:[10,6,8,0][i] })) },
       { hub:'mh-contry', prov:pr[2], dias:1, oc:'C9'+int(100000,999999), ls:ps.slice(8,11).map((p,i)=>({ p, ped:[5,7,2][i], rec:[5,7,2][i] })) },
-      { hub:'mh-cumbres', prov:pr[1], dias:2, oc:'', ls:ps.slice(11,14).map((p,i)=>({ p, ped:[4,4,4][i], rec:[4,4,4][i] })) }];
+      { hub:'mh-cumbres', prov:pr[1], dias:2, oc:'', ls:ps.slice(11,14).map((p,i)=>({ p, ped:[4,4,4][i], rec:[4,4,4][i] })) },
+      { hub:'mh-contry', prov:'Tortillas Prueba', dias:2, oc:'C9000001', ls:ps.slice(0,2).map((p,i)=>({ p, ped:[5,3][i], rec:0 })) }]; // nothing received
     if(!DEMO.st.entPlantado){
       const ocs={};
       casos.forEach((k,ci)=>{
@@ -9608,7 +9637,7 @@ function demoGenerar(){
           { id:DEMO.st.nextId++, session_id:sid, hub:k.hub, area, fecha:f, tipo:'cerrar', receptor:'Prueba', device_id:'demo', ts:f+'T18:00:00.000Z',
             detalle:{ uid:'demo-ent-c'+ci, origen:'proveedor', modo:'botones', proveedor:k.prov, ocs:[k.oc||pdArea(k.prov).slice(3)+'|'+f], num_oc:k.oc?[k.oc]:[], fechas_entrega:[f],
               reporte:rep, lineas:lt.length, diferencias:dif, faltantes:dif, receptores:['Prueba'], lineas_todas:lt } });
-        if(!k.oc || ci===2) return;  // Panadería: not entered yet · Cumbres: no OC number
+        if(!k.oc || ci===2 || ci===4) return;  // Panadería: not entered yet · Cumbres: no OC number · Tortillas: nothing received
         const l=lt.map(x=>[x.sku_key, x.producto, x.recibido, 'Pz']);
         if(ci===1){ l[0][2]=7; l[3][2]=3; }  // Botanas: 10 received, 7 entered · 0 received, 3 entered
         (ocs[k.hub]=ocs[k.hub]||{})[k.oc]={ p:k.prov, f, l };
@@ -9630,6 +9659,7 @@ function demoGenerar(){
     entradasEspera.push(`Comercial (contra «Resumen») y Admin (contra el Registro de inventario) → Calendario → MH Contry: ${pr[0]} verde`,
       `${pr[1]} rojo: «Recibido sin entrada» ${casos[1].ls[0].p.producto} (app 10, sistema 7) y «Entrada sin recibir» ${casos[1].ls[3].p.producto} (app 0, sistema 3)`,
       `${pr[2]}: en Comercial amarillo (su OC no está en «Resumen»); en Admin rojo: ${casos[2].ls[0].p.producto} se capturó en «Gelato de otra marca 500ml», que tiene el mismo código, y los otros 2 no tienen entrada`,
+      `Tortillas Prueba (no llegó nada): en Admin sin color, «No se recibió nada · no hay entrada que revisar» y su línea en la leyenda`,
       `Arriba del calendario, todos los hubs: Contry con 1 por dar entrada y 1 con diferencias; Cumbres con ${pr[1]} «sin número de OC» en Comercial y verde en Admin (se busca por producto, no por OC)`,
       `Admin, al tocar la barra: ${pr[0]} «Subida por CSV · 1 producto capturado a mano después por aux.prueba»; ${pr[1]} «Capturada a mano por aux.prueba». Abajo de la lista, «Cómo se capturó»: MH Contry 1 de 2 por CSV`,
       '«Copiar mensaje para el hub» arma el mensaje con la etiqueta del hub de Admin → Slack (sin ella, avisa)',
